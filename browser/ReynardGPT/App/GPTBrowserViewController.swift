@@ -830,7 +830,19 @@ extension GPTBrowserViewController: PermissionEmbedderDelegate {
 
         let decisions = requested.map { GPTSitePermissionStore.decision(for: $0, host: request.host) }
         if decisions.contains(where: { $0 == false }) { return false }
-        if decisions.allSatisfy({ $0 == true }) { return true }
+        if decisions.allSatisfy({ $0 == true }) {
+            // The engine keeps its own permission record, and it may be
+            // missing even though this app stored "allow" (the profile
+            // was cleared, or the decision was stored before this write
+            // existed). Upstream re-applies stored permissions on
+            // navigation (PermissionCoordinator.restorePermissions); this
+            // app has no such step, so re-apply them here before
+            // returning, or the engine still refuses the capture.
+            for permission in requested {
+                applyMediaPermission(permission, allowed: true, uri: request.uri)
+            }
+            return true
+        }
 
         let capabilities: String
         switch (request.videoRequested, request.audioRequested) {
@@ -845,8 +857,43 @@ extension GPTBrowserViewController: PermissionEmbedderDelegate {
         )
         for permission in requested {
             GPTSitePermissionStore.setDecision(allowed, for: permission, host: request.host)
+            applyMediaPermission(permission, allowed: allowed, uri: request.uri)
         }
         return allowed
+    }
+
+    /// Writes a media decision into the engine's own permission manager
+    /// for this origin. Upstream Reynard does this in
+    /// PermissionCoordinator.applyPermission: returning true from
+    /// decideMediaPermission only hands the engine the device IDs; the
+    /// engine still checks its permission manager before opening the
+    /// microphone/camera, and without this write that check fails with
+    /// NotAllowedError even after the user tapped Allow. This app used
+    /// to store the decision only in its own UserDefaults store and
+    /// never tell the engine, which is why the prompt appeared, Allow
+    /// was tapped, and the capture still failed.
+    private func applyMediaPermission(
+        _ permission: ContentPermission.Permission,
+        allowed: Bool,
+        uri: String
+    ) {
+        guard let url = URL(string: uri),
+              let scheme = url.scheme,
+              let host = url.host,
+              !host.isEmpty else {
+            return
+        }
+        var origin = "\(scheme)://\(host)"
+        if let port = url.port {
+            origin += ":\(port)"
+        }
+        PermissionDelegate.setPermission(
+            uri: origin,
+            permissionKey: permission.rawValue,
+            rawValue: allowed
+                ? ContentPermission.Value.allow.rawValue
+                : ContentPermission.Value.deny.rawValue
+        )
     }
 }
 
