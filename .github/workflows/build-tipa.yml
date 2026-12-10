@@ -115,6 +115,14 @@ jobs:
           xcodegen --version || true
           time rustup target add aarch64-apple-ios
 
+      - name: Restore cached Gecko dist
+        id: gecko-cache
+        if: ${{ inputs.mode == 'full' }}
+        uses: actions/cache@v4
+        with:
+          path: ${{ github.workspace }}/.cache/gecko-dist
+          key: gecko-dist-v1-${{ hashFiles('engine/release.txt', 'patches/**', 'tools/backport-parts/**', 'tools/development/build-gecko.sh') }}
+
       - name: Fetch and patch Gecko
         run: |
           set -euo pipefail
@@ -122,10 +130,15 @@ jobs:
           time tools/development/update-gecko.sh
           du -sh engine/firefox || true
           df -h
-          time tools/development/apply-patches.sh
-          df -h
+          if [ "${{ inputs.mode }}" = "probe" ] || [ "${{ steps.gecko-cache.outputs.cache-hit }}" != "true" ]; then
+            time tools/development/apply-patches.sh
+            df -h
+          else
+            echo "Gecko cache hit; skipping apply-patches.sh"
+          fi
 
       - name: Fetch Mozilla toolchains
+        if: ${{ inputs.mode == 'probe' || steps.gecko-cache.outputs.cache-hit != 'true' }}
         run: |
           set -euo pipefail
           df -h
@@ -167,13 +180,29 @@ jobs:
           df -h
 
       - name: Build Gecko
-        if: ${{ inputs.mode == 'full' }}
+        if: ${{ inputs.mode == 'full' && steps.gecko-cache.outputs.cache-hit != 'true' }}
         timeout-minutes: 330
         run: |
           set -euo pipefail
           df -h
           tools/development/build-gecko.sh
+          mkdir -p "${{ github.workspace }}/.cache/gecko-dist/bin" "${{ github.workspace }}/.cache/gecko-dist/include"
+          rsync -aL --delete engine/firefox/obj-aarch64-apple-ios/dist/bin/ "${{ github.workspace }}/.cache/gecko-dist/bin/"
+          rsync -aL --delete engine/firefox/obj-aarch64-apple-ios/dist/include/ "${{ github.workspace }}/.cache/gecko-dist/include/"
+          rm -rf engine/firefox/obj-aarch64-apple-ios
+          mkdir -p engine/firefox/obj-aarch64-apple-ios/dist/bin engine/firefox/obj-aarch64-apple-ios/dist/include
+          rsync -a "${{ github.workspace }}/.cache/gecko-dist/bin/" engine/firefox/obj-aarch64-apple-ios/dist/bin/
+          rsync -a "${{ github.workspace }}/.cache/gecko-dist/include/" engine/firefox/obj-aarch64-apple-ios/dist/include/
           df -h
+
+      - name: Install cached Gecko dist
+        if: ${{ inputs.mode == 'full' && steps.gecko-cache.outputs.cache-hit == 'true' }}
+        run: |
+          set -euo pipefail
+          mkdir -p engine/firefox/obj-aarch64-apple-ios/dist/bin engine/firefox/obj-aarch64-apple-ios/dist/include
+          rsync -a "${{ github.workspace }}/.cache/gecko-dist/bin/" engine/firefox/obj-aarch64-apple-ios/dist/bin/
+          rsync -a "${{ github.workspace }}/.cache/gecko-dist/include/" engine/firefox/obj-aarch64-apple-ios/dist/include/
+          ls -lh engine/firefox/obj-aarch64-apple-ios/dist/bin/XUL
 
       - name: Build app and TrollStore package
         if: ${{ inputs.mode == 'full' }}

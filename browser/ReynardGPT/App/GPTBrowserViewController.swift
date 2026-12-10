@@ -104,6 +104,18 @@ final class GPTBrowserViewController: UIViewController {
             name: .gptDownloadsDidChange,
             object: downloadStore
         )
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(appDidBecomeActive),
+            name: UIApplication.didBecomeActiveNotification,
+            object: nil
+        )
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(appDidEnterBackground),
+            name: UIApplication.didEnterBackgroundNotification,
+            object: nil
+        )
         updateDownloadsItem()
     }
 
@@ -246,6 +258,8 @@ final class GPTBrowserViewController: UIViewController {
         session.promptDelegate = self
         session.selectionActionDelegate = selectionController
         session.open()
+        session.setActive(true)
+        session.setFocused(true)
         geckoView.session = session
         if let launchURL = launchDeepLinkURL,
            let site = GPTDeepLink.site(for: launchURL) {
@@ -275,6 +289,17 @@ final class GPTBrowserViewController: UIViewController {
 
     @objc private func downloadsDidChange() {
         updateDownloadsItem()
+    }
+
+    @objc private func appDidBecomeActive() {
+        let activeSession = displayedPopupSession ?? session
+        activeSession.setActive(true)
+        activeSession.setFocused(true)
+    }
+
+    @objc private func appDidEnterBackground() {
+        let activeSession = displayedPopupSession ?? session
+        activeSession.setFocused(false)
     }
 
     private func updateDownloadsItem() {
@@ -831,16 +856,10 @@ extension GPTBrowserViewController: PermissionEmbedderDelegate {
         let decisions = requested.map { GPTSitePermissionStore.decision(for: $0, host: request.host) }
         if decisions.contains(where: { $0 == false }) { return false }
         if decisions.allSatisfy({ $0 == true }) {
-            // The engine keeps its own permission record, and it may be
-            // missing even though this app stored "allow" (the profile
-            // was cleared, or the decision was stored before this write
-            // existed). Upstream re-applies stored permissions on
-            // navigation (PermissionCoordinator.restorePermissions); this
-            // app has no such step, so re-apply them here before
-            // returning, or the engine still refuses the capture.
             for permission in requested {
                 applyMediaPermission(permission, allowed: true, uri: request.uri)
             }
+            GPTMediaDiagnostics.record("media(cached=true) uri=\(request.uri) audio=\(request.audioRequested) video=\(request.videoRequested)")
             return true
         }
 
@@ -859,6 +878,7 @@ extension GPTBrowserViewController: PermissionEmbedderDelegate {
             GPTSitePermissionStore.setDecision(allowed, for: permission, host: request.host)
             applyMediaPermission(permission, allowed: allowed, uri: request.uri)
         }
+        GPTMediaDiagnostics.record("media(prompt=\(allowed)) uri=\(request.uri) audio=\(request.audioRequested) video=\(request.videoRequested)")
         return allowed
     }
 

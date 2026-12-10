@@ -1,3 +1,4 @@
+import AVFoundation
 import Foundation
 import GeckoView
 
@@ -101,5 +102,59 @@ enum GPTWebsiteDataCleaner {
         } catch {
             GPTWebsiteDataClearDiagnostics.failed("Removing the Gecko profile before startup", error: error)
         }
+    }
+}
+
+enum GPTMediaDiagnostics {
+    private static let entriesKey = "GPTMediaDiagnostics.entries"
+    private static let maxEntries = 25
+
+    static func liveSummary() -> String {
+        let audioStatus: String
+        switch AVCaptureDevice.authorizationStatus(for: .audio) {
+        case .authorized: audioStatus = "authorized"
+        case .denied: audioStatus = "denied"
+        case .restricted: audioStatus = "restricted"
+        case .notDetermined: audioStatus = "notDetermined"
+        @unknown default: audioStatus = "unknown"
+        }
+
+        let session = AVAudioSession.sharedInstance()
+        let recPerm: String
+        switch session.recordPermission {
+        case .granted: recPerm = "granted"
+        case .denied: recPerm = "denied"
+        case .undetermined: recPerm = "undetermined"
+        @unknown default: recPerm = "unknown"
+        }
+
+        let avail = (session.availableInputs ?? []).map { $0.portName }.joined(separator: ",")
+        let routeIn = session.currentRoute.inputs.map { $0.portName }.joined(separator: ",")
+        let routeOut = session.currentRoute.outputs.map { $0.portName }.joined(separator: ",")
+        let cat = session.category.rawValue.replacingOccurrences(of: "AVAudioSessionCategory", with: "")
+        let mode = session.mode.rawValue.replacingOccurrences(of: "AVAudioSessionMode", with: "")
+
+        return "TCC=\(audioStatus) rec=\(recPerm) cat=\(cat) mode=\(mode) avail=[\(avail)] in=[\(routeIn)] out=[\(routeOut)]"
+    }
+
+    static func record(_ event: String) {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "MM-dd HH:mm:ss"
+        let stamp = formatter.string(from: Date())
+        let line = "[\(stamp)] \(event) | \(liveSummary())"
+
+        let defaults = UserDefaults.standard
+        var entries = defaults.stringArray(forKey: entriesKey) ?? []
+        entries.append(line)
+        if entries.count > maxEntries {
+            entries.removeFirst(entries.count - maxEntries)
+        }
+        defaults.set(entries, forKey: entriesKey)
+    }
+
+    static func fullReport() -> String {
+        let entries = UserDefaults.standard.stringArray(forKey: entriesKey) ?? []
+        let history = entries.isEmpty ? "(尚無權限紀錄，請先點一次語音通話)" : entries.joined(separator: "\n")
+        return "Live:\n\(liveSummary())\n\nEvents:\n\(history)"
     }
 }

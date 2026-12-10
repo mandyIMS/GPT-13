@@ -43,7 +43,7 @@ final class GPTSettingsViewController: UITableViewController {
         case 0:
             return sites.count + 1
         case 1:
-            return 2
+            return 3
         default:
             return 1
         }
@@ -82,9 +82,14 @@ final class GPTSettingsViewController: UITableViewController {
         } else if indexPath.section == 1, indexPath.row == 0 {
             cell.textLabel?.text = "Gecko"
             cell.detailTextLabel?.text = GeckoRuntime.version
-        } else if indexPath.section == 1 {
+        } else if indexPath.section == 1, indexPath.row == 1 {
             cell.textLabel?.text = "JIT"
             cell.detailTextLabel?.text = GPTJITController.shared.state.description
+        } else if indexPath.section == 1 {
+            cell.textLabel?.text = "麥克風／音訊診斷"
+            cell.detailTextLabel?.text = GPTMediaDiagnostics.liveSummary()
+            cell.accessoryType = .disclosureIndicator
+            cell.selectionStyle = .default
         } else {
             cell.textLabel?.text = "Clear Muse Sign-in Data"
             cell.textLabel?.textColor = .systemRed
@@ -106,6 +111,20 @@ final class GPTSettingsViewController: UITableViewController {
             } else {
                 presentAddSiteAlert()
             }
+            return
+        }
+        if indexPath.section == 1, indexPath.row == 2 {
+            let report = GPTMediaDiagnostics.fullReport()
+            let alert = UIAlertController(
+                title: "麥克風／音訊診斷",
+                message: report,
+                preferredStyle: .alert
+            )
+            alert.addAction(UIAlertAction(title: "複製紀錄", style: .default) { _ in
+                UIPasteboard.general.string = report
+            })
+            alert.addAction(UIAlertAction(title: "關閉", style: .cancel))
+            present(alert, animated: true)
             return
         }
         guard indexPath.section == 2 else { return }
