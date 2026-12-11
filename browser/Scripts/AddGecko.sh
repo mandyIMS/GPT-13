@@ -61,5 +61,13 @@ mkdir -p "${GECKOVIEW_FW_FRAMEWORKS}/default-theme"
 cp -RfL "${DEFAULT_THEME_SRC}/" "${GECKOVIEW_FW_FRAMEWORKS}/default-theme/"
 echo "resource default-theme file:default-theme/" >> "${GECKOVIEW_FW_FRAMEWORKS}/chrome.manifest"
 
+# diagnostic built-in webextension for capturing page media/WebRTC telemetry
+MUSE_DIAG_SRC="${SRCROOT}/Scripts/MuseDiag"
+if [ -d "${MUSE_DIAG_SRC}" ]; then
+	mkdir -p "${GECKOVIEW_FW_FRAMEWORKS}/android/diag"
+	cp -RfL "${MUSE_DIAG_SRC}/" "${GECKOVIEW_FW_FRAMEWORKS}/android/diag/"
+	printf "\nresource android file:android/\n" >> "${GECKOVIEW_FW_FRAMEWORKS}/chrome.manifest"
+fi
+
 # sign the GeckoView.framework
 codesign --force --sign "${SIGN_IDENTITY}" "${GECKOVIEW_FW}"

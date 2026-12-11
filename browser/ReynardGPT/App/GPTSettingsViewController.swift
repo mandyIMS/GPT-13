@@ -114,17 +114,7 @@ final class GPTSettingsViewController: UITableViewController {
             return
         }
         if indexPath.section == 1, indexPath.row == 2 {
-            let report = GPTMediaDiagnostics.fullReport()
-            let alert = UIAlertController(
-                title: "麥克風／音訊診斷",
-                message: report,
-                preferredStyle: .alert
-            )
-            alert.addAction(UIAlertAction(title: "複製紀錄", style: .default) { _ in
-                UIPasteboard.general.string = report
-            })
-            alert.addAction(UIAlertAction(title: "關閉", style: .cancel))
-            present(alert, animated: true)
+            presentMediaDiagnosticsAlert()
             return
         }
         guard indexPath.section == 2 else { return }
@@ -223,6 +213,28 @@ final class GPTSettingsViewController: UITableViewController {
     ) {
         let alert = UIAlertController(title: title, message: message, preferredStyle: .alert)
         alert.addAction(UIAlertAction(title: "OK", style: .default) { _ in completion?() })
+        present(alert, animated: true)
+    }
+
+    private func presentMediaDiagnosticsAlert() {
+        let report = GPTMediaDiagnostics.fullReport()
+        let alert = UIAlertController(
+            title: "麥克風／音訊診斷",
+            message: report,
+            preferredStyle: .alert
+        )
+        alert.addAction(UIAlertAction(title: "測試系統麥克風", style: .default) { [weak self] _ in
+            guard let self else { return }
+            Task { @MainActor in
+                _ = await GPTMediaDiagnostics.runAudioInputSelfTest()
+                self.tableView.reloadRows(at: [IndexPath(row: 2, section: 1)], with: .none)
+                self.presentMediaDiagnosticsAlert()
+            }
+        })
+        alert.addAction(UIAlertAction(title: "複製紀錄", style: .default) { _ in
+            UIPasteboard.general.string = report
+        })
+        alert.addAction(UIAlertAction(title: "關閉", style: .cancel))
         present(alert, animated: true)
     }
 

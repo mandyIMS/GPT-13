@@ -107,7 +107,7 @@ enum GPTWebsiteDataCleaner {
 
 enum GPTMediaDiagnostics {
     private static let entriesKey = "GPTMediaDiagnostics.entries"
-    private static let maxEntries = 25
+    private static let maxEntries = 80
 
     static func liveSummary() -> String {
         let audioStatus: String
@@ -138,10 +138,18 @@ enum GPTMediaDiagnostics {
     }
 
     static func record(_ event: String) {
+        appendLine("\(event) | \(liveSummary())")
+    }
+
+    static func recordJS(_ event: String) {
+        appendLine("JS: \(event)")
+    }
+
+    private static func appendLine(_ body: String) {
         let formatter = DateFormatter()
         formatter.dateFormat = "MM-dd HH:mm:ss"
         let stamp = formatter.string(from: Date())
-        let line = "[\(stamp)] \(event) | \(liveSummary())"
+        let line = "[\(stamp)] \(body)"
 
         let defaults = UserDefaults.standard
         var entries = defaults.stringArray(forKey: entriesKey) ?? []
@@ -152,9 +160,73 @@ enum GPTMediaDiagnostics {
         defaults.set(entries, forKey: entriesKey)
     }
 
+    static func runAudioInputSelfTest() async -> String {
+        let session = AVAudioSession.sharedInstance()
+        var steps: [String] = []
+        do {
+            try session.setCategory(
+                .playAndRecord,
+                mode: .videoChat,
+                options: [.defaultToSpeaker, .allowBluetooth, .allowBluetoothA2DP, .allowAirPlay]
+            )
+            steps.append("setCat=OK")
+            try session.setActive(true)
+            steps.append("setActive=OK")
+
+            let engine = AVAudioEngine()
+            let inputNode = engine.inputNode
+            let format = inputNode.outputFormat(forBus: 0)
+            steps.append("fmt=\(Int(format.sampleRate))Hz/\(format.channelCount)ch")
+
+            if format.channelCount > 0, format.sampleRate > 0 {
+                let lock = NSLock()
+                var buffers = 0
+                var peak: Float = 0
+
+                inputNode.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in
+                    var localPeak: Float = 0
+                    if let channelData = buffer.floatChannelData?[0] {
+                        let count = Int(buffer.frameLength)
+                        var i = 0
+                        while i < count {
+                            let sample = abs(channelData[i])
+                            if sample > localPeak { localPeak = sample }
+                            i += 1
+                        }
+                    }
+                    lock.lock()
+                    buffers += 1
+                    if localPeak > peak { peak = localPeak }
+                    lock.unlock()
+                }
+
+                try engine.start()
+                steps.append("engine=started")
+                try? await Task.sleep(nanoseconds: 250_000_000)
+                inputNode.removeTap(onBus: 0)
+                engine.stop()
+
+                lock.lock()
+                let finalBuffers = buffers
+                let finalPeak = peak
+                lock.unlock()
+                steps.append(String(format: "buf=%d peak=%.4f", finalBuffers, finalPeak))
+            } else {
+                steps.append("invalidFmt")
+            }
+        } catch let error as NSError {
+            steps.append("ERR=\(error.domain)(\(error.code)):\(error.localizedDescription)")
+        }
+
+        let result = steps.joined(separator: " ")
+        record("audioTest \(result)")
+        try? session.setActive(false, options: .notifyOthersOnDeactivation)
+        return result
+    }
+
     static func fullReport() -> String {
         let entries = UserDefaults.standard.stringArray(forKey: entriesKey) ?? []
-        let history = entries.isEmpty ? "(尚無權限紀錄，請先點一次語音通話)" : entries.joined(separator: "\n")
+        let history = entries.isEmpty ? "(尚無診斷紀錄，請先進入 Muse 並點一次語音通話)" : entries.joined(separator: "\n")
         return "Live:\n\(liveSummary())\n\nEvents:\n\(history)"
     }
 }

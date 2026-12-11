@@ -1,0 +1,28 @@
+{
+  "manifest_version": 3,
+  "name": "Muse Voice Diagnostics",
+  "version": "1.0.0",
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "muse-diag@reynardgpt.local"
+    }
+  },
+  "host_permissions": [
+    "https://muse.ai/*",
+    "https://*.muse.ai/*"
+  ],
+  "content_scripts": [
+    {
+      "matches": [
+        "https://muse.ai/*",
+        "https://*.muse.ai/*"
+      ],
+      "js": [
+        "diag.js"
+      ],
+      "run_at": "document_start",
+      "world": "MAIN",
+      "all_frames": true
+    }
+  ]
+}

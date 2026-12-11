@@ -59,6 +59,7 @@ final class GPTBrowserViewController: UIViewController {
     var launchDeepLinkURL: URL?
     private var lastExternalOpen: (url: URL, date: Date)?
     private var lastNewWindowLoad: (url: URL, date: Date)?
+    private var didLoadInitialURL = false
     /// Background sessions handed to the engine for new-window requests.
     /// They keep the engine from handing the URL to the system browser;
     /// the page itself is shown in the current tab instead. Closed after
@@ -270,6 +271,30 @@ final class GPTBrowserViewController: UIViewController {
         if let url = URL(string: initialURL) {
             currentURL = url
         }
+
+        // Install the built-in JS diagnostic extension before loading the
+        // initial page so document_start hooks catch Muse audio/WebRTC calls.
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            self?.loadInitialURLOnce(initialURL)
+        }
+        Task { @MainActor [weak self] in
+            do {
+                let addon = try await AddonRuntime.shared.ensureBuiltIn(
+                    location: "resource://android/diag/",
+                    id: "muse-diag@reynardgpt.local"
+                )
+                GPTMediaDiagnostics.record("addon=ok id=\(addon.id) enabled=\(addon.metaData.enabled)")
+            } catch {
+                GPTMediaDiagnostics.record("addon=ERR \(error)")
+            }
+            self?.loadInitialURLOnce(initialURL)
+        }
+    }
+
+    private func loadInitialURLOnce(_ initialURL: String) {
+        guard !didLoadInitialURL else { return }
+        didLoadInitialURL = true
         session.load(initialURL)
     }
 
@@ -997,6 +1022,10 @@ extension GPTBrowserViewController: PromptDelegate {
         case .button(let request):
             return await presentButtonPrompt(request)
         case .text(let request):
+            if request.message == "__GPT_DIAG__" {
+                GPTMediaDiagnostics.recordJS(request.value)
+                return .text("ok")
+            }
             return await presentTextPrompt(request)
         case .auth(let request):
             return await presentAuthPrompt(request)
