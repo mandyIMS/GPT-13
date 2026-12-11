@@ -8,6 +8,7 @@
 import Foundation
 
 public extension AddonRuntime {
+    @MainActor
     func ensureBuiltIn(location: String, id: String) async throws -> Addon {
         let response = try await GeckoEventDispatcherWrapper.runtimeInstance.query(
             type: "GeckoView:WebExtension:EnsureBuiltIn",

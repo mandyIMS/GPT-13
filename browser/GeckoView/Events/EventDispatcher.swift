@@ -72,6 +72,12 @@ public class GeckoEventDispatcherWrapper: NSObject, SwiftEventDispatcher {
     public func dispatch(
         type: String, message: [String: Any?]? = nil, callback: EventCallback? = nil
     ) {
+        guard Thread.isMainThread else {
+            DispatchQueue.main.async {
+                self.dispatch(type: type, message: message, callback: callback)
+            }
+            return
+        }
         if let registeredListeners = listeners[type] {
             for listener in registeredListeners {
                 listener.handleMessage(type: type, message: message, callback: callback)
