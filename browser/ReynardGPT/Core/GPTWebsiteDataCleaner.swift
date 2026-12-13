@@ -145,6 +145,37 @@ enum GPTMediaDiagnostics {
         appendLine("JS: \(event)")
     }
 
+    /// Records build identity and whether the diagnostic extension
+    /// files and chrome.manifest registration are present in the app
+    /// bundle, so a report shows which build produced it and why
+    /// ensureBuiltIn succeeded or failed.
+    static func recordBundleDiagState() {
+        let info = Bundle.main.infoDictionary
+        let version = info?["CFBundleShortVersionString"] as? String ?? "?"
+        let build = info?["CFBundleVersion"] as? String ?? "?"
+        record("build round=3 version=\(version) build=\(build)")
+        let frameworks = Bundle.main.bundlePath
+            + "/Frameworks/GeckoView.framework/Frameworks"
+        let fm = FileManager.default
+        for name in ["android/diag/manifest.json", "android/diag/diag.js"] {
+            let path = frameworks + "/" + name
+            if let attrs = try? fm.attributesOfItem(atPath: path),
+               let size = attrs[.size] as? NSNumber {
+                record("bundleFile \(name) size=\(size.intValue)")
+            } else {
+                record("bundleFile \(name) MISSING")
+            }
+        }
+        let manifestPath = frameworks + "/chrome.manifest"
+        if let text = try? String(contentsOfFile: manifestPath, encoding: .utf8) {
+            let tail = String(text.suffix(400))
+                .replacingOccurrences(of: "\n", with: " | ")
+            record("chromeManifestTail \(tail)")
+        } else {
+            record("chromeManifestTail UNREADABLE")
+        }
+    }
+
     private static func appendLine(_ body: String) {
         let formatter = DateFormatter()
         formatter.dateFormat = "MM-dd HH:mm:ss"
