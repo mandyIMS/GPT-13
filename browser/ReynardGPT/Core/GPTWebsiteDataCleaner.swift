@@ -153,11 +153,13 @@ enum GPTMediaDiagnostics {
         let info = Bundle.main.infoDictionary
         let version = info?["CFBundleShortVersionString"] as? String ?? "?"
         let build = info?["CFBundleVersion"] as? String ?? "?"
-        record("build round=3 version=\(version) build=\(build)")
+        record("build round=4 version=\(version) build=\(build)")
         let frameworks = Bundle.main.bundlePath
             + "/Frameworks/GeckoView.framework/Frameworks"
         let fm = FileManager.default
-        for name in ["android/diag/manifest.json", "android/diag/diag.js"] {
+        for name in ["android/manifest.json",
+                     "android/assets/web_extensions/diag/manifest.json",
+                     "android/assets/web_extensions/diag/diag.js"] {
             let path = frameworks + "/" + name
             if let attrs = try? fm.attributesOfItem(atPath: path),
                let size = attrs[.size] as? NSNumber {
