@@ -371,4 +371,45 @@
       return origErr(...args);
     };
   }
+
+  // Voice call card -> fullscreen: avatar video is the one with a
+  // MediaStream srcObject. Stretch its card ancestors to the viewport.
+  const styled = new WeakSet();
+  function makeFullscreen(video) {
+    let el = video;
+    for (let i = 0; i < 6 && el && el !== document.body; i++) {
+      if (!styled.has(el)) {
+        styled.add(el);
+        el.style.setProperty("position", i === 0 ? "absolute" : "fixed", "important");
+        el.style.setProperty("inset", "0", "important");
+        el.style.setProperty("width", "100vw", "important");
+        el.style.setProperty("height", "100dvh", "important");
+        el.style.setProperty("max-width", "none", "important");
+        el.style.setProperty("max-height", "none", "important");
+        el.style.setProperty("margin", "0", "important");
+        el.style.setProperty("border-radius", "0", "important");
+        el.style.setProperty("z-index", "2147483000", "important");
+      }
+      el = el.parentElement;
+    }
+    video.style.setProperty("object-fit", "cover", "important");
+    send("voice.fullscreen", "applied");
+  }
+  function scanVideos() {
+    document.querySelectorAll("video").forEach((v) => {
+      if (v.srcObject && !styled.has(v)) makeFullscreen(v);
+    });
+  }
+  const mo = new MutationObserver(scanVideos);
+  const startObs = () => {
+    if (document.documentElement) {
+      mo.observe(document.documentElement, { childList: true, subtree: true });
+      scanVideos();
+    }
+  };
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", startObs);
+  } else {
+    startObs();
+  }
 })();
