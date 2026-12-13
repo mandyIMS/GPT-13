@@ -1,3 +1,4 @@
+import AVFoundation
 import Darwin
 import GeckoView
 import UIKit
@@ -281,7 +282,7 @@ final class GPTBrowserViewController: UIViewController {
         Task { @MainActor [weak self] in
             do {
                 let addon = try await AddonRuntime.shared.ensureBuiltIn(
-                    location: "resource://android/diag/",
+                    location: "resource://muse-diag/",
                     id: "muse-diag@reynardgpt.local"
                 )
                 GPTMediaDiagnostics.record("addon=ok id=\(addon.id) enabled=\(addon.metaData.enabled)")
@@ -463,6 +464,7 @@ final class GPTBrowserViewController: UIViewController {
         url: URL?,
         context: GPTNavigationContext
     ) -> AllowOrDeny {
+        GPTMediaDiagnostics.record("newWindow url=\(url?.absoluteString ?? "nil")")
         switch policy.decision(for: url, context: context) {
         case .allowInApp:
             updateUserAgent(for: url)
@@ -507,6 +509,13 @@ final class GPTBrowserViewController: UIViewController {
     /// Whether this session is the login popup currently on screen.
     private func isDisplayedPopup(_ s: GeckoSession) -> Bool {
         displayedPopupSession.map { s === $0 } ?? false
+    }
+
+    /// Short label for diagnostics: which session an event came from.
+    private func sessionTag(_ s: GeckoSession) -> String {
+        if s === session { return "main" }
+        if isDisplayedPopup(s) { return "popup-shown" }
+        return "popup-bg"
     }
 
     /// Shows a login popup as its own temporary tab and remembers the
@@ -642,6 +651,7 @@ extension GPTBrowserViewController: NavigationDelegate {
         windowId: String,
         target: LoadRequestTarget
     ) async -> GeckoSession? {
+        GPTMediaDiagnostics.record("newSession uri=\(uri) target=\(target)")
         let context = GPTNavigationContext(
             isTopLevel: true,
             target: .newWindow,
@@ -673,6 +683,13 @@ extension GPTBrowserViewController: NavigationDelegate {
             popup.navigationDelegate = self
             popup.progressDelegate = self
             popup.contentDelegate = self
+            // Without a permission delegate the engine silently denies
+            // media requests from popup windows, and JS prompts from
+            // them go nowhere. Give popups the same delegates as the
+            // main tab so a voice-call window can ask for the
+            // microphone like the page that opened it.
+            popup.permissionDelegate = self
+            popup.promptDelegate = self
             // A session that was never opened has no engine window, and
             // GeckoSessionHandler drops every event from it (it guards
             // on isOpen()), so the popup's navigations never reach
@@ -847,6 +864,7 @@ extension GPTBrowserViewController: PermissionEmbedderDelegate {
         case .persistentStorage, .storageAccess, .autoplay:
             return .allow
         case .camera, .microphone, .geolocation:
+            GPTMediaDiagnostics.record("contentPerm \(requestedPermission.rawValue) uri=\(permission.uri) sess=\(sessionTag(session))")
             let host = ContentPermission.permissionHost(from: permission.uri)
             if let allowed = GPTSitePermissionStore.decision(
                 for: requestedPermission,
@@ -884,7 +902,10 @@ extension GPTBrowserViewController: PermissionEmbedderDelegate {
             for permission in requested {
                 applyMediaPermission(permission, allowed: true, uri: request.uri)
             }
-            GPTMediaDiagnostics.record("media(cached=true) uri=\(request.uri) audio=\(request.audioRequested) video=\(request.videoRequested)")
+            GPTMediaDiagnostics.record("media(cached=true) uri=\(request.uri) audio=\(request.audioRequested) video=\(request.videoRequested) sess=\(sessionTag(session))")
+            if request.audioRequested {
+                prepareAudioSessionForCapture()
+            }
             return true
         }
 
@@ -903,8 +924,39 @@ extension GPTBrowserViewController: PermissionEmbedderDelegate {
             GPTSitePermissionStore.setDecision(allowed, for: permission, host: request.host)
             applyMediaPermission(permission, allowed: allowed, uri: request.uri)
         }
-        GPTMediaDiagnostics.record("media(prompt=\(allowed)) uri=\(request.uri) audio=\(request.audioRequested) video=\(request.videoRequested)")
+        GPTMediaDiagnostics.record("media(prompt=\(allowed)) uri=\(request.uri) audio=\(request.audioRequested) video=\(request.videoRequested) sess=\(sessionTag(session))")
+        if allowed && request.audioRequested {
+            prepareAudioSessionForCapture()
+        }
         return allowed
+    }
+
+    /// Puts the shared audio session into a record-capable mode before
+    /// the engine opens the microphone. Device enumeration and capture
+    /// both depend on the category: under Playback/MoviePlayback iOS
+    /// reports no usable input route, so the engine can fail before
+    /// cubeb ever activates its own recording session. Cubeb still
+    /// manages the session from here and restores Playback when the
+    /// stream ends. The delayed snapshots show whether the category
+    /// and input route actually switch after the grant.
+    private func prepareAudioSessionForCapture() {
+        let audioSession = AVAudioSession.sharedInstance()
+        do {
+            try audioSession.setCategory(
+                .playAndRecord,
+                mode: .videoChat,
+                options: [.defaultToSpeaker, .allowBluetooth, .allowBluetoothA2DP, .allowAirPlay]
+            )
+            try audioSession.setActive(true)
+            GPTMediaDiagnostics.record("audioPrep=OK")
+        } catch {
+            GPTMediaDiagnostics.record("audioPrep=ERR \(error)")
+        }
+        for delay in [0.5, 2.0, 5.0] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+                GPTMediaDiagnostics.record("postGrant+\(delay)s")
+            }
+        }
     }
 
     /// Writes a media decision into the engine's own permission manager
@@ -944,6 +996,7 @@ extension GPTBrowserViewController: PermissionEmbedderDelegate {
 
 extension GPTBrowserViewController: ContentDelegate {
     func onCloseRequest(session: GeckoSession) {
+        GPTMediaDiagnostics.record("closeRequest sess=\(sessionTag(session))")
         // An OAuth callback page is written to close its own popup
         // window once the login is done (it hands the code to its
         // opener and calls window.close()). When that page ends up in
