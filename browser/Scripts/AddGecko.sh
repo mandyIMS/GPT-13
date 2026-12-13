@@ -65,14 +65,25 @@ printf "\nresource default-theme file:default-theme/\n" >> "${GECKOVIEW_FW_FRAME
 # The engine only accepts resource://android/... built-in locations, and
 # nothing else registers the android substitution on iOS, so register it
 # here pointing at the android folder inside the GRE directory.
+# resource://android/diag/ failed the engine folder check on device even
+# with files and registration present, so also place the extension at the
+# standard Android location (assets/web_extensions/diag) and at the
+# android root; the app tries each location and records the result.
 MUSE_DIAG_SRC="${SRCROOT}/Scripts/MuseDiag"
 if [ -d "${MUSE_DIAG_SRC}" ]; then
 	mkdir -p "${GECKOVIEW_FW_FRAMEWORKS}/android/diag"
+	mkdir -p "${GECKOVIEW_FW_FRAMEWORKS}/android/assets/web_extensions/diag"
 	cp -RfL "${MUSE_DIAG_SRC}/" "${GECKOVIEW_FW_FRAMEWORKS}/android/diag/"
+	cp -RfL "${MUSE_DIAG_SRC}/" "${GECKOVIEW_FW_FRAMEWORKS}/android/assets/web_extensions/diag/"
+	cp -fL "${MUSE_DIAG_SRC}/manifest.json" "${GECKOVIEW_FW_FRAMEWORKS}/android/manifest.json"
+	cp -fL "${MUSE_DIAG_SRC}/diag.js" "${GECKOVIEW_FW_FRAMEWORKS}/android/diag.js"
 	printf "\nresource android file:android/\n" >> "${GECKOVIEW_FW_FRAMEWORKS}/chrome.manifest"
-	ls -la "${GECKOVIEW_FW_FRAMEWORKS}/android/diag"
+	ls -la "${GECKOVIEW_FW_FRAMEWORKS}/android" "${GECKOVIEW_FW_FRAMEWORKS}/android/assets/web_extensions/diag"
 	echo "chrome.manifest tail:"
 	tail -5 "${GECKOVIEW_FW_FRAMEWORKS}/chrome.manifest"
+	echo "omni.ja check:"
+	ls -la "${GECKOVIEW_FW_FRAMEWORKS}/omni.ja" || echo "no omni.ja in Frameworks"
+	unzip -l "${GECKOVIEW_FW_FRAMEWORKS}/omni.ja" 2>/dev/null | grep -i "webextension" | head -20 || true
 fi
 
 # sign the GeckoView.framework
