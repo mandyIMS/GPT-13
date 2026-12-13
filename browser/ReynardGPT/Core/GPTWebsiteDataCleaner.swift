@@ -107,7 +107,7 @@ enum GPTWebsiteDataCleaner {
 
 enum GPTMediaDiagnostics {
     private static let entriesKey = "GPTMediaDiagnostics.entries"
-    private static let maxEntries = 80
+    private static let maxEntries = 200
 
     static func liveSummary() -> String {
         let audioStatus: String
