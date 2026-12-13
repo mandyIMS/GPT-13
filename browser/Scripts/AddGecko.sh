@@ -61,12 +61,17 @@ mkdir -p "${GECKOVIEW_FW_FRAMEWORKS}/default-theme"
 cp -RfL "${DEFAULT_THEME_SRC}/" "${GECKOVIEW_FW_FRAMEWORKS}/default-theme/"
 echo "resource default-theme file:default-theme/" >> "${GECKOVIEW_FW_FRAMEWORKS}/chrome.manifest"
 
-# diagnostic built-in webextension for capturing page media/WebRTC telemetry
+# diagnostic built-in webextension for capturing page media/WebRTC telemetry.
+# Use a unique resource name: resource://android/ is already registered
+# by the engine, so registering it again here was ignored and
+# resource://android/diag/ never resolved to this folder (ensureBuiltIn
+# failed with "does not point to a folder").
 MUSE_DIAG_SRC="${SRCROOT}/Scripts/MuseDiag"
 if [ -d "${MUSE_DIAG_SRC}" ]; then
-	mkdir -p "${GECKOVIEW_FW_FRAMEWORKS}/android/diag"
-	cp -RfL "${MUSE_DIAG_SRC}/" "${GECKOVIEW_FW_FRAMEWORKS}/android/diag/"
-	printf "\nresource android file:android/\n" >> "${GECKOVIEW_FW_FRAMEWORKS}/chrome.manifest"
+	mkdir -p "${GECKOVIEW_FW_FRAMEWORKS}/muse-diag"
+	cp -RfL "${MUSE_DIAG_SRC}/" "${GECKOVIEW_FW_FRAMEWORKS}/muse-diag/"
+	printf "\nresource muse-diag file:muse-diag/\n" >> "${GECKOVIEW_FW_FRAMEWORKS}/chrome.manifest"
+	ls -la "${GECKOVIEW_FW_FRAMEWORKS}/muse-diag"
 fi
 
 # sign the GeckoView.framework
