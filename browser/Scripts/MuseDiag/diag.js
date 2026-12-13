@@ -38,7 +38,7 @@
     `href=${location.href} secure=${window.isSecureContext} ua=${navigator.userAgent} ` +
       `plat=${navigator.platform} md=${!!md} gum=${!!(md && md.getUserMedia)} ` +
       `enum=${!!(md && md.enumerateDevices)} ac=${!!(window.AudioContext || window.webkitAudioContext)} ` +
-      `rtc=${!!window.RTCPeerConnection}`
+      `rtc=${!!window.RTCPeerConnection} dpip=${!!window.documentPictureInPicture}`
   );
 
   // Hook permissions.query
@@ -190,6 +190,29 @@
     WrappedRTC.prototype = OrigRTC.prototype;
     Object.setPrototypeOf(WrappedRTC, OrigRTC);
     window.RTCPeerConnection = WrappedRTC;
+  }
+
+  // Hook window.open (does the voice call open a real new window?)
+  if (typeof window.open === "function") {
+    const origOpen = window.open.bind(window);
+    window.open = function (...args) {
+      send("win.open", `url=${args[0] || ""} target=${args[1] || ""} features=${args[2] || ""}`);
+      const result = origOpen(...args);
+      send("win.open.result", result ? "window" : "null");
+      return result;
+    };
+  }
+
+  // Hook Document Picture-in-Picture (floating call window?)
+  if (window.documentPictureInPicture && typeof window.documentPictureInPicture.requestWindow === "function") {
+    const origReq = window.documentPictureInPicture.requestWindow.bind(window.documentPictureInPicture);
+    window.documentPictureInPicture.requestWindow = function (...args) {
+      send("dpip.request", safeStr(args[0] || {}));
+      return origReq(...args).then(
+        (w) => { send("dpip.OK", ""); return w; },
+        (err) => { send("dpip.ERR", safeStr(err)); throw err; }
+      );
+    };
   }
 
   // Hook fetch (voice/rtc/errors) & WebSocket
