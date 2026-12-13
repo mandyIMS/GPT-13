@@ -274,20 +274,34 @@ final class GPTBrowserViewController: UIViewController {
         }
 
         // Install the built-in JS diagnostic extension before loading the
-        // initial page so document_start hooks catch Muse audio/WebRTC calls.
+        // initial page so document_start hooks catch Muse audio/WebRTC
+        // calls. The engine only accepts resource://android/... built-in
+        // locations, and the android substitution is registered from
+        // chrome.manifest during startup, so an immediate call can race
+        // that registration and fail to parse the URI. Retry a few times
+        // with delays; load the page after success, after the last
+        // attempt, or after a safety timeout, whichever comes first.
+        GPTMediaDiagnostics.recordBundleDiagState()
         Task { @MainActor [weak self] in
-            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            try? await Task.sleep(nanoseconds: 4_000_000_000)
             self?.loadInitialURLOnce(initialURL)
         }
         Task { @MainActor [weak self] in
-            do {
-                let addon = try await AddonRuntime.shared.ensureBuiltIn(
-                    location: "resource://muse-diag/",
-                    id: "muse-diag@reynardgpt.local"
-                )
-                GPTMediaDiagnostics.record("addon=ok id=\(addon.id) enabled=\(addon.metaData.enabled)")
-            } catch {
-                GPTMediaDiagnostics.record("addon=ERR \(error)")
+            let delays: [UInt64] = [0, 1_000_000_000, 2_500_000_000]
+            for (attempt, delay) in delays.enumerated() {
+                if delay > 0 {
+                    try? await Task.sleep(nanoseconds: delay)
+                }
+                do {
+                    let addon = try await AddonRuntime.shared.ensureBuiltIn(
+                        location: "resource://android/diag/",
+                        id: "muse-diag@reynardgpt.local"
+                    )
+                    GPTMediaDiagnostics.record("addon=ok attempt=\(attempt) id=\(addon.id) enabled=\(addon.metaData.enabled)")
+                    break
+                } catch {
+                    GPTMediaDiagnostics.record("addon=ERR attempt=\(attempt) \(error)")
+                }
             }
             self?.loadInitialURLOnce(initialURL)
         }
