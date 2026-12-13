@@ -60,6 +60,9 @@
           send(`caps.${name}.${kind}`, caps
             ? caps.codecs.map((c) => `${c.mimeType}/${c.clockRate}/${c.channels ?? "-"}${c.sdpFmtpLine ? " [" + c.sdpFmtpLine + "]" : ""}`).join(", ")
             : "null");
+          if (caps && caps.headerExtensions) {
+            send(`hdr.${name}.${kind}`, caps.headerExtensions.map((h) => h.uri).join(", "));
+          }
         } catch (e) {
           send(`caps.${name}.${kind}.ERR`, safeStr(e));
         }
@@ -92,6 +95,55 @@
     }
   } catch (e) {
     send("caps.ERR", safeStr(e));
+  }
+
+  // Log what the page SDK asks for: getCapabilities, setCodecPreferences,
+  // and local/remote description codec lines.
+  try {
+    for (const [name, cls] of [["sender", window.RTCRtpSender], ["receiver", window.RTCRtpReceiver]]) {
+      if (cls && cls.getCapabilities && !cls.__gptWrapped) {
+        const origCaps = cls.getCapabilities.bind(cls);
+        cls.getCapabilities = function (kind) {
+          const caps = origCaps(kind);
+          try {
+            send(`sdk.caps.${name}.${kind}`, caps
+              ? caps.codecs.map((c) => c.mimeType).join(", ")
+              : "null");
+          } catch (_) {}
+          return caps;
+        };
+        cls.__gptWrapped = true;
+      }
+    }
+    if (window.RTCRtpTransceiver && window.RTCRtpTransceiver.prototype.setCodecPreferences) {
+      const origPrefs = window.RTCRtpTransceiver.prototype.setCodecPreferences;
+      window.RTCRtpTransceiver.prototype.setCodecPreferences = function (codecs) {
+        try {
+          send("sdk.setCodecPreferences", (codecs || []).map((c) =>
+            `${c.mimeType}/${c.clockRate}/${c.channels ?? "-"}${c.sdpFmtpLine ? " [" + c.sdpFmtpLine + "]" : ""}`).join(", "));
+        } catch (_) {}
+        return origPrefs.call(this, codecs);
+      };
+    }
+    if (window.RTCPeerConnection) {
+      for (const method of ["setLocalDescription", "setRemoteDescription"]) {
+        const origDesc = window.RTCPeerConnection.prototype[method];
+        if (typeof origDesc === "function") {
+          window.RTCPeerConnection.prototype[method] = function (desc) {
+            try {
+              const sdp = desc && desc.sdp ? String(desc.sdp) : "";
+              const lines = sdp.split("\r\n").filter((l) =>
+                /^(m=audio|a=rtpmap|a=fmtp|a=extmap)/.test(l));
+              for (const l of lines.slice(0, 24)) send(`sdk.${method}`, l);
+              if (!lines.length) send(`sdk.${method}`, `type=${desc && desc.type} no-audio-lines`);
+            } catch (_) {}
+            return origDesc.call(this, desc);
+          };
+        }
+      }
+    }
+  } catch (e) {
+    send("sdkwrap.ERR", safeStr(e));
   }
 
   // Hook permissions.query
