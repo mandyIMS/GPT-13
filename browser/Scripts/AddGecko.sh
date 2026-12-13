@@ -81,9 +81,39 @@ if [ -d "${MUSE_DIAG_SRC}" ]; then
 	ls -la "${GECKOVIEW_FW_FRAMEWORKS}/android" "${GECKOVIEW_FW_FRAMEWORKS}/android/assets/web_extensions/diag"
 	echo "chrome.manifest tail:"
 	tail -5 "${GECKOVIEW_FW_FRAMEWORKS}/chrome.manifest"
-	echo "omni.ja check:"
-	ls -la "${GECKOVIEW_FW_FRAMEWORKS}/omni.ja" || echo "no omni.ja in Frameworks"
-	unzip -l "${GECKOVIEW_FW_FRAMEWORKS}/omni.ja" 2>/dev/null | grep -i "webextension" | head -20 || true
+	# No omni.ja in this build: GRE resources are loose files, so relax
+	# the validateBuiltInLocation folder check in place. On iOS the
+	# android URI fileName is never empty (even for resource://android/),
+	# so the check rejects every built-in location. Fail the build if
+	# the module or the exact check text is not found, rather than
+	# silently shipping an unpatched package.
+	echo "diag validate patch:"
+	ls "${GECKOVIEW_FW_FRAMEWORKS}" | head -30
+	WE_FILE="$(find "${GECKOVIEW_FW_FRAMEWORKS}" -name 'GeckoViewWebExtension.sys.mjs' | head -1)"
+	echo "webextension module: ${WE_FILE}"
+	if [ -z "${WE_FILE}" ]; then
+		echo "ERROR: GeckoViewWebExtension.sys.mjs not found"
+		exit 1
+	fi
+	python3 - "${WE_FILE}" <<'PYEOF'
+import sys
+path = sys.argv[1]
+text = open(path, encoding="utf-8").read()
+old = 'uri.fileName !== ""'
+count = text.count(old)
+print(f"fileName check occurrences: {count}")
+if count != 1:
+    sys.exit(1)
+text = text.replace(old, "false")
+open(path, "w", encoding="utf-8").write(text)
+print("validateBuiltInLocation folder check relaxed")
+PYEOF
+	WE_JSC="${WE_FILE%.mjs}.jsc"
+	if [ -f "${WE_JSC}" ]; then
+		rm -f "${WE_JSC}"
+		echo "removed bytecode ${WE_JSC}"
+	fi
+	find "${GECKOVIEW_FW_FRAMEWORKS}" -name 'GeckoViewWebExtension*' -print
 fi
 
 # sign the GeckoView.framework
