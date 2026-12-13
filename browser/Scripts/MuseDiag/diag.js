@@ -20,6 +20,16 @@
     }
   }
 
+  function redactUrl(u) {
+    try {
+      const s = String(u);
+      const q = s.indexOf("?");
+      return q >= 0 ? s.slice(0, q) + "?[redacted]" : s;
+    } catch (_) {
+      return "[url]";
+    }
+  }
+
   function send(tag, msg) {
     if (!nativePrompt || inSend) return;
     inSend = true;
@@ -35,11 +45,54 @@
   const md = navigator.mediaDevices;
   send(
     "boot",
-    `href=${location.href} secure=${window.isSecureContext} ua=${navigator.userAgent} ` +
+    `href=${redactUrl(location.href)} secure=${window.isSecureContext} ua=${navigator.userAgent} ` +
       `plat=${navigator.platform} md=${!!md} gum=${!!(md && md.getUserMedia)} ` +
       `enum=${!!(md && md.enumerateDevices)} ac=${!!(window.AudioContext || window.webkitAudioContext)} ` +
       `rtc=${!!window.RTCPeerConnection} dpip=${!!window.documentPictureInPicture}`
   );
+
+  // Codec capability inventory (voice ULLC requirement check)
+  try {
+    for (const [name, cls] of [["sender", window.RTCRtpSender], ["receiver", window.RTCRtpReceiver]]) {
+      for (const kind of ["audio", "video"]) {
+        try {
+          const caps = cls && cls.getCapabilities ? cls.getCapabilities(kind) : null;
+          send(`caps.${name}.${kind}`, caps
+            ? caps.codecs.map((c) => `${c.mimeType}/${c.clockRate}/${c.channels ?? "-"}${c.sdpFmtpLine ? " [" + c.sdpFmtpLine + "]" : ""}`).join(", ")
+            : "null");
+        } catch (e) {
+          send(`caps.${name}.${kind}.ERR`, safeStr(e));
+        }
+      }
+    }
+    send("webcodecs", `AudioEncoder=${typeof window.AudioEncoder} AudioDecoder=${typeof window.AudioDecoder}`);
+    if (typeof window.AudioEncoder !== "undefined" && window.AudioEncoder.isConfigSupported) {
+      for (const cfg of [
+        { codec: "opus", sampleRate: 48000, numberOfChannels: 2, bitrate: 32000 },
+        { codec: "opus", sampleRate: 48000, numberOfChannels: 1, bitrate: 32000 },
+        { codec: "opus", sampleRate: 16000, numberOfChannels: 1, bitrate: 20000 },
+      ]) {
+        window.AudioEncoder.isConfigSupported(cfg)
+          .then((r) => send("enc.supported", `${JSON.stringify(cfg)} -> ${r && r.supported}`))
+          .catch((e) => send("enc.ERR", `${JSON.stringify(cfg)} -> ${safeStr(e)}`));
+      }
+    }
+    send("transform", `RTCRtpScriptTransform=${typeof window.RTCRtpScriptTransform} createEncodedStreams=${typeof (window.RTCRtpSender && window.RTCRtpSender.prototype.createEncodedStreams)}`);
+    for (const t of ["audio/ogg;codecs=opus", "audio/webm;codecs=opus", "audio/mp4", "audio/aac"]) {
+      send("recorder", `${t} -> ${window.MediaRecorder && window.MediaRecorder.isTypeSupported ? window.MediaRecorder.isTypeSupported(t) : "n/a"}`);
+    }
+    if (window.RTCPeerConnection) {
+      const pc = new RTCPeerConnection();
+      pc.addTransceiver("audio", { direction: "sendrecv" });
+      pc.createOffer().then((o) => {
+        const lines = o.sdp.split("\r\n").filter((l) => /^(m=|a=rtpmap|a=fmtp|a=rtcp-fb)/.test(l));
+        for (const l of lines) send("offer", l);
+        pc.close();
+      }).catch((e) => send("offer.ERR", safeStr(e)));
+    }
+  } catch (e) {
+    send("caps.ERR", safeStr(e));
+  }
 
   // Hook permissions.query
   if (navigator.permissions && typeof navigator.permissions.query === "function") {
@@ -225,12 +278,12 @@
       return origFetch(input, init).then(
         (res) => {
           if (!res.ok || interestRe.test(url)) {
-            send("fetch", `${method} ${res.status} ${url}`);
+            send("fetch", `${method} ${res.status} ${redactUrl(url)}`);
           }
           return res;
         },
         (err) => {
-          send("fetch.ERR", `${method} ${url} -> ${safeStr(err)}`);
+          send("fetch.ERR", `${method} ${redactUrl(url)} -> ${safeStr(err)}`);
           throw err;
         }
       );
@@ -241,10 +294,10 @@
     const OrigWS = window.WebSocket;
     const WrappedWS = function (url, protocols) {
       const ws = protocols !== undefined ? new OrigWS(url, protocols) : new OrigWS(url);
-      send("ws.new", url);
-      ws.addEventListener("open", () => send("ws.open", url));
-      ws.addEventListener("error", () => send("ws.ERR", url));
-      ws.addEventListener("close", (ev) => send("ws.close", `${url} code=${ev.code} reason=${ev.reason}`));
+      send("ws.new", redactUrl(url));
+      ws.addEventListener("open", () => send("ws.open", redactUrl(url)));
+      ws.addEventListener("error", () => send("ws.ERR", redactUrl(url)));
+      ws.addEventListener("close", (ev) => send("ws.close", `${redactUrl(url)} code=${ev.code} reason=${ev.reason}`));
       return ws;
     };
     WrappedWS.prototype = OrigWS.prototype;
