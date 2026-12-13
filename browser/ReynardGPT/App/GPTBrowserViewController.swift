@@ -288,7 +288,11 @@ final class GPTBrowserViewController: UIViewController {
             self?.loadInitialURLOnce(initialURL)
         }
         Task { @MainActor [weak self] in
+            // First entry is a probe: it must fail with the scheme
+            // error, whose text carries an [r6] marker only if the
+            // packaging-patched module is actually loaded.
             let locations = [
+                "resource://muse-diag/",
                 "resource://android/assets/web_extensions/diag/",
                 "resource://android/",
             ]
