@@ -153,7 +153,7 @@ enum GPTMediaDiagnostics {
         let info = Bundle.main.infoDictionary
         let version = info?["CFBundleShortVersionString"] as? String ?? "?"
         let build = info?["CFBundleVersion"] as? String ?? "?"
-        record("build round=9 version=\(version) build=\(build)")
+        record("build round=10 version=\(version) build=\(build)")
         // Gecko 153 defaults media.webrtc.hw.h264.enabled to false
         // off Android, so WebRTC offers no H264 and Muse voice
         // (ULLC) refuses to start. Gecko 154+ defaults it true.
