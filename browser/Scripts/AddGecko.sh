@@ -107,7 +107,39 @@ if count != 1:
 text = text.replace(old, "false")
 open(path, "w", encoding="utf-8").write(text)
 print("validateBuiltInLocation folder check relaxed")
+# Marker in the scheme error text: the app probes a non-android
+# location first, so the report proves whether this patched
+# module is the one actually loaded on device.
+old2 = "Only resource://android/... URIs are allowed."
+count2 = text.count(old2)
+print(f"scheme error occurrences: {count2}")
+if count2 != 1:
+    sys.exit(1)
+text = open(path, encoding="utf-8").read()
+text = text.replace(old2, old2 + " [r6]")
+open(path, "w", encoding="utf-8").write(text)
+print("scheme error marker added")
 PYEOF
+	# The engine BuildID is unchanged across app-only rounds, so the
+	# profile startup cache may keep serving the unpatched module.
+	# Bump BuildID to force cache invalidation on update.
+	for INI in platform.ini application.ini; do
+		INI_PATH="${GECKOVIEW_FW_FRAMEWORKS}/${INI}"
+		if [ -f "${INI_PATH}" ]; then
+			echo "${INI} BuildID before:"
+			grep -i "buildid" "${INI_PATH}" || true
+			python3 - "${INI_PATH}" <<'PYEOF'
+import re, sys
+path = sys.argv[1]
+text = open(path, encoding="utf-8").read()
+text, n = re.subn(r"(?im)^BuildID=.*$", "BuildID=20261213140006", text)
+print(f"BuildID lines replaced: {n}")
+open(path, "w", encoding="utf-8").write(text)
+PYEOF
+			echo "${INI} BuildID after:"
+			grep -i "buildid" "${INI_PATH}" || true
+		fi
+	done
 	WE_JSC="${WE_FILE%.mjs}.jsc"
 	if [ -f "${WE_JSC}" ]; then
 		rm -f "${WE_JSC}"
