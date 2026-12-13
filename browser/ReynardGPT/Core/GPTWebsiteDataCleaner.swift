@@ -153,7 +153,7 @@ enum GPTMediaDiagnostics {
         let info = Bundle.main.infoDictionary
         let version = info?["CFBundleShortVersionString"] as? String ?? "?"
         let build = info?["CFBundleVersion"] as? String ?? "?"
-        record("build round=6 version=\(version) build=\(build)")
+        record("build round=7 version=\(version) build=\(build)")
         let frameworks = Bundle.main.bundlePath
             + "/Frameworks/GeckoView.framework/Frameworks"
         let fm = FileManager.default
