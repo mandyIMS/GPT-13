@@ -39,7 +39,7 @@ permissions:
 jobs:
   build-tipa:
     runs-on: macos-15
-    timeout-minutes: 360
+    timeout-minutes: 60
     env:
       REYNARD_CACHE_ROOT: ${{ github.workspace }}/.cache/reynard
       REYNARD_ALLOW_INTERNAL_STORAGE: "1"
