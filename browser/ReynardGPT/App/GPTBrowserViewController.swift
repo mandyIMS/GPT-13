@@ -300,7 +300,7 @@ final class GPTBrowserViewController: UIViewController {
                 do {
                     let addon = try await AddonRuntime.shared.ensureBuiltIn(
                         location: location,
-                        id: "muse-diag@reynardgpt.local"
+                        id: "muse-tools@reynardgpt.local"
                     )
                     GPTMediaDiagnostics.record("addon=ok loc=\(location) id=\(addon.id) enabled=\(addon.metaData.enabled)")
                     break
