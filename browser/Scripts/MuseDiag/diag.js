@@ -47,7 +47,7 @@
 
   function setup(video) {
     const controls = findControls(video);
-    const caption = findCaption(video, controls);
+    let caption = findCaption(video, controls);
     const saved = [];
     const save = (node) => {
       if (!node) return;
@@ -58,7 +58,11 @@
         style: node.getAttribute("style") || "",
       });
     };
-    save(video); save(controls); save(caption);
+    save(video); save(controls);
+    const saveCaption = () => {
+      if (caption && !saved.some((x) => x.node === caption)) save(caption);
+    };
+    saveCaption();
 
     const bar = document.createElement("div");
     bar.style.cssText = [
@@ -98,6 +102,7 @@
         "border-radius:0!important",
       ].join(";");
       overlay.appendChild(video);
+      if (!caption) { caption = findCaption(video, controls); saveCaption(); }
       if (caption) {
         caption.style.cssText += [
           ";position:absolute!important", "left:16px!important",
@@ -116,8 +121,23 @@
         overlay.appendChild(controls);
       }
       expandBtn.textContent = "縮小";
-      captionBtn.style.display = caption ? "" : "none";
+      captionBtn.style.display = "";
       bar.style.bottom = "100px";
+      // Caption may only appear once speech starts; keep looking.
+      const hunt = setInterval(() => {
+        if (!overlay) { clearInterval(hunt); return; }
+        if (!caption) { caption = findCaption(video, controls); saveCaption(); }
+        if (caption && !overlay.contains(caption)) {
+          caption.style.cssText += [
+            ";position:absolute!important", "left:16px!important",
+            "right:16px!important", "bottom:110px!important",
+            "z-index:2!important", "margin:0!important",
+            "display:" + (captionOn ? "block" : "none") + "!important",
+          ].join(";");
+          overlay.appendChild(caption);
+        }
+        if (caption && overlay.contains(caption)) clearInterval(hunt);
+      }, 800);
     }
 
     function shrink() {
@@ -140,6 +160,15 @@
     captionBtn.addEventListener("click", () => {
       captionOn = !captionOn;
       captionBtn.textContent = captionOn ? "字幕關" : "字幕開";
+      if (!caption) { caption = findCaption(video, controls); saveCaption(); }
+      if (caption && overlay && !overlay.contains(caption)) {
+        caption.style.cssText += [
+          ";position:absolute!important", "left:16px!important",
+          "right:16px!important", "bottom:110px!important",
+          "z-index:2!important", "margin:0!important",
+        ].join(";");
+        overlay.appendChild(caption);
+      }
       if (caption) {
         caption.style.setProperty("display", captionOn ? "block" : "none", "important");
       }
