@@ -376,24 +376,43 @@
   // MediaStream srcObject. Stretch its card ancestors to the viewport.
   const styled = new WeakSet();
   function makeFullscreen(video) {
-    let el = video;
-    for (let i = 0; i < 6 && el && el !== document.body; i++) {
-      if (!styled.has(el)) {
-        styled.add(el);
-        el.style.setProperty("position", i === 0 ? "absolute" : "fixed", "important");
-        el.style.setProperty("inset", "0", "important");
-        el.style.setProperty("width", "100vw", "important");
-        el.style.setProperty("height", "100dvh", "important");
-        el.style.setProperty("max-width", "none", "important");
-        el.style.setProperty("max-height", "none", "important");
-        el.style.setProperty("margin", "0", "important");
-        el.style.setProperty("border-radius", "0", "important");
-        el.style.setProperty("z-index", "2147483000", "important");
-      }
+    // Find the card container: highest ancestor (up to 8) that also
+    // holds the call buttons, so controls stay inside the fullscreen card.
+    let container = video.parentElement;
+    let el = video.parentElement;
+    for (let i = 0; i < 8 && el && el !== document.body; i++) {
+      if (el.querySelector && el.querySelector("button")) container = el;
       el = el.parentElement;
     }
+    if (!container) container = video.parentElement;
+    const full = (node, pos) => {
+      node.style.setProperty("position", pos, "important");
+      node.style.setProperty("inset", "0", "important");
+      node.style.setProperty("width", "100vw", "important");
+      node.style.setProperty("height", "100dvh", "important");
+      node.style.setProperty("max-width", "none", "important");
+      node.style.setProperty("max-height", "none", "important");
+      node.style.setProperty("margin", "0", "important");
+      node.style.setProperty("transform", "none", "important");
+      node.style.setProperty("border-radius", "0", "important");
+    };
+    full(container, "fixed");
+    container.style.setProperty("z-index", "2147483000", "important");
+    container.style.setProperty("background", "#fff", "important");
+    full(video, "absolute");
     video.style.setProperty("object-fit", "cover", "important");
-    send("voice.fullscreen", "applied");
+    video.style.setProperty("z-index", "0", "important");
+    // Keep every control in the card visible above the video.
+    container.querySelectorAll("button").forEach((b) => {
+      let n = b;
+      for (let i = 0; i < 4 && n && n !== container; i++) {
+        n.style.setProperty("position", "relative", "important");
+        n.style.setProperty("z-index", "2147483002", "important");
+        n = n.parentElement;
+      }
+    });
+    styled.add(video);
+    send("voice.fullscreen", "applied v2");
   }
   function scanVideos() {
     document.querySelectorAll("video").forEach((v) => {

@@ -4,6 +4,25 @@
   if (window.__museTranslate) return;
   window.__museTranslate = true;
 
+  const store = {
+    async get() {
+      try {
+        if (typeof browser !== "undefined" && browser.storage) {
+          const r = await browser.storage.local.get("museTranslateOn");
+          return r.museTranslateOn === true;
+        }
+      } catch (_) {}
+      try { return localStorage.getItem("museTranslateOn") === "1"; } catch (_) { return false; }
+    },
+    async set(on) {
+      try {
+        if (typeof browser !== "undefined" && browser.storage) {
+          await browser.storage.local.set({ museTranslateOn: on });
+        }
+      } catch (_) {}
+      try { on ? localStorage.setItem("museTranslateOn", "1") : localStorage.removeItem("museTranslateOn"); } catch (_) {}
+    },
+  };
   const originals = new Map();
   let translated = false;
   let busy = false;
@@ -16,9 +35,12 @@
     "background:#2f6fed", "color:#fff", "font-size:18px",
     "box-shadow:0 2px 8px rgba(0,0,0,.35)", "opacity:.92",
   ].join(";");
-  const mount = () => document.body && document.body.appendChild(btn);
-  if (document.body) mount();
-  else document.addEventListener("DOMContentLoaded", mount);
+  const mount = () => {
+    if (document.body && !document.body.contains(btn)) document.body.appendChild(btn);
+  };
+  mount();
+  document.addEventListener("DOMContentLoaded", mount);
+  setInterval(mount, 1500);
 
   function collectNodes() {
     const nodes = [];
@@ -93,13 +115,41 @@
     btn.textContent = "譯";
   }
 
-  btn.addEventListener("click", async () => {
+  async function enable() {
     if (busy) return;
-    if (translated) { restore(); return; }
     busy = true;
     btn.textContent = "…";
-    try { await doTranslate(); }
-    catch (e) { btn.textContent = "敗"; setTimeout(() => btn.textContent = "譯", 1500); }
+    try {
+      await doTranslate();
+      store.set(true);
+    } catch (e) { btn.textContent = "敗"; setTimeout(() => btn.textContent = "譯", 1500); }
     busy = false;
+  }
+  btn.addEventListener("click", async () => {
+    if (busy) return;
+    if (translated) {
+      restore();
+      store.set(false);
+      return;
+    }
+    enable();
   });
+  // If translation was on, keep translating new pages/content automatically.
+  store.get().then((autoOn) => {
+    if (!autoOn) return;
+    const start = () => setTimeout(enable, 600);
+    if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start);
+    else start();
+  });
+  let pending = null;
+  new MutationObserver(() => {
+    if (!translated || busy) return;
+    clearTimeout(pending);
+    pending = setTimeout(async () => {
+      if (busy) return;
+      busy = true;
+      try { await doTranslate(); } catch (_) {}
+      busy = false;
+    }, 1200);
+  }).observe(document.documentElement, { childList: true, subtree: true });
 })();
