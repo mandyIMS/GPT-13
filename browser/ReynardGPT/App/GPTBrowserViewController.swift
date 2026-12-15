@@ -119,37 +119,6 @@ final class GPTBrowserViewController: UIViewController {
             object: nil
         )
         updateDownloadsItem()
-        // Edge swipe like Reynard: left edge -> back, right edge -> forward.
-        let backSwipe = UIScreenEdgePanGestureRecognizer(
-            target: self, action: #selector(edgeSwipeBack(_:)))
-        backSwipe.edges = .left
-        view.addGestureRecognizer(backSwipe)
-        let forwardSwipe = UIScreenEdgePanGestureRecognizer(
-            target: self, action: #selector(edgeSwipeForward(_:)))
-        forwardSwipe.edges = .right
-        view.addGestureRecognizer(forwardSwipe)
-    }
-
-    private var edgeSwipeFired = false
-
-    @objc private func edgeSwipeBack(_ gesture: UIScreenEdgePanGestureRecognizer) {
-        if gesture.state == .began { edgeSwipeFired = false }
-        if !edgeSwipeFired,
-           gesture.state == .changed || gesture.state == .ended,
-           gesture.translation(in: view).x > 40 {
-            edgeSwipeFired = true
-            goBack()
-        }
-    }
-
-    @objc private func edgeSwipeForward(_ gesture: UIScreenEdgePanGestureRecognizer) {
-        if gesture.state == .began { edgeSwipeFired = false }
-        if !edgeSwipeFired,
-           gesture.state == .changed || gesture.state == .ended,
-           gesture.translation(in: view).x < -40 {
-            edgeSwipeFired = true
-            (displayedPopupSession ?? session).goForward()
-        }
     }
 
     deinit {
