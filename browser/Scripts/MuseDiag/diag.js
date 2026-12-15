@@ -141,8 +141,8 @@
       }
       expandBtn.textContent = "縮小";
       captionBtn.style.display = "";
-      bar.style.bottom = "auto";
-      bar.style.top = "70px";
+      bar.style.top = "auto";
+      bar.style.bottom = "36px";
       setTranslateVisible(false);
     }
 
@@ -198,21 +198,27 @@
 
   // Edge swipe: left edge swipe right = back, right edge swipe left = forward.
   let touchX = null, touchY = null;
-  document.addEventListener("touchstart", (e) => {
-    const t = e.touches[0];
-    touchX = t.clientX; touchY = t.clientY;
-  }, { passive: true });
-  document.addEventListener("touchend", (e) => {
+  const swipeStart = (x, y) => { touchX = x; touchY = y; };
+  const swipeEnd = (x, y) => {
     if (touchX === null) return;
-    const t = e.changedTouches[0];
-    const dx = t.clientX - touchX;
-    const dy = Math.abs(t.clientY - touchY);
-    if (dy < 60) {
-      if (touchX < 28 && dx > 70) history.back();
-      else if (touchX > window.innerWidth - 28 && dx < -70) history.forward();
+    const dx = x - touchX;
+    const dy = Math.abs(y - touchY);
+    if (dy < 80) {
+      if (touchX < 44 && dx > 55) history.back();
+      else if (touchX > window.innerWidth - 44 && dx < -55) history.forward();
     }
     touchX = null; touchY = null;
-  }, { passive: true });
+  };
+  document.addEventListener("touchstart", (e) => {
+    swipeStart(e.touches[0].clientX, e.touches[0].clientY);
+  }, { passive: true, capture: true });
+  document.addEventListener("touchend", (e) => {
+    swipeEnd(e.changedTouches[0].clientX, e.changedTouches[0].clientY);
+  }, { passive: true, capture: true });
+  document.addEventListener("pointerdown", (e) => swipeStart(e.clientX, e.clientY),
+    { passive: true, capture: true });
+  document.addEventListener("pointerup", (e) => swipeEnd(e.clientX, e.clientY),
+    { passive: true, capture: true });
 
   const start = () => {
     new MutationObserver(scan).observe(document.documentElement, {
