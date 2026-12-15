@@ -141,7 +141,8 @@
       }
       expandBtn.textContent = "縮小";
       captionBtn.style.display = "";
-      bar.style.bottom = "100px";
+      bar.style.bottom = "auto";
+      bar.style.top = "70px";
       setTranslateVisible(false);
     }
 
@@ -156,6 +157,7 @@
       overlay = null;
       expandBtn.textContent = "放大";
       captionBtn.style.display = "none";
+      bar.style.top = "auto";
       bar.style.bottom = "320px";
       setTranslateVisible(true);
     }
@@ -193,6 +195,24 @@
       }
     });
   }
+
+  // Edge swipe: left edge swipe right = back, right edge swipe left = forward.
+  let touchX = null, touchY = null;
+  document.addEventListener("touchstart", (e) => {
+    const t = e.touches[0];
+    touchX = t.clientX; touchY = t.clientY;
+  }, { passive: true });
+  document.addEventListener("touchend", (e) => {
+    if (touchX === null) return;
+    const t = e.changedTouches[0];
+    const dx = t.clientX - touchX;
+    const dy = Math.abs(t.clientY - touchY);
+    if (dy < 60) {
+      if (touchX < 28 && dx > 70) history.back();
+      else if (touchX > window.innerWidth - 28 && dx < -70) history.forward();
+    }
+    touchX = null; touchY = null;
+  }, { passive: true });
 
   const start = () => {
     new MutationObserver(scan).observe(document.documentElement, {
