@@ -59,6 +59,7 @@
     const captionBtn = mkBtn("字幕關");
     captionBtn.style.display = "none";
     document.body.appendChild(bar);
+    let overlay = null;
     const placeBar = () => {
       if (overlay) return;
       const r = video.getBoundingClientRect();
@@ -81,7 +82,6 @@
       "border-radius:14px", "text-align:center", "display:none",
     ].join(";");
 
-    let overlay = null;
     let captionOn = true;
     let lastText = "";
     const seen = new Set();
