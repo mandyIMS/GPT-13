@@ -25,6 +25,7 @@
   }
 
   function setup(video) {
+    setTranslateVisible(false);
     const controls = findControls(video);
     const saved = [];
     const save = (node) => {
@@ -40,7 +41,7 @@
 
     const bar = document.createElement("div");
     bar.style.cssText = [
-      "position:fixed", "right:12px", "bottom:320px",
+      "position:fixed", "right:4px", "bottom:320px",
       "z-index:2147483001", "display:flex", "gap:8px",
     ].join(";");
     const mkBtn = (label) => {
@@ -48,7 +49,8 @@
       b.textContent = label;
       b.style.cssText = [
         "padding:10px 14px", "border-radius:999px", "border:none",
-        "background:rgba(0,0,0,.65)", "color:#fff", "font-size:15px",
+        "background:#ffffff", "color:#000000", "font-size:15px",
+        "box-shadow:0 1px 6px rgba(0,0,0,.25)",
       ].join(";");
       bar.appendChild(b);
       return b;
@@ -159,7 +161,6 @@
       captionBtn.style.display = "none";
       bar.style.top = "auto";
       bar.style.bottom = "320px";
-      setTranslateVisible(true);
     }
 
     expandBtn.addEventListener("click", () => {
