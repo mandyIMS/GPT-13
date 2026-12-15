@@ -2,6 +2,7 @@
 // Floating button bottom-left: tap to translate, tap again to restore.
 (() => {
   if (window.__museTranslate) return;
+  if (/(^|\.)muse\.ai$/.test(location.hostname)) return;
   window.__museTranslate = true;
 
   const store = {

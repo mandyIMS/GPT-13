@@ -49,7 +49,7 @@
       b.textContent = label;
       b.style.cssText = [
         "padding:10px 14px", "border-radius:999px", "border:none",
-        "background:#ffffff", "color:#000000", "font-size:15px",
+        "background:rgba(255,255,255,.72)", "color:#000000", "font-size:15px",
         "box-shadow:0 1px 6px rgba(0,0,0,.25)",
       ].join(";");
       bar.appendChild(b);
@@ -220,6 +220,32 @@
     { passive: true, capture: true });
   document.addEventListener("pointerup", (e) => swipeEnd(e.clientX, e.clientY),
     { passive: true, capture: true });
+
+  // On external article pages the Muse bottom bar is gone (it belongs
+  // to the Muse page). Show a return pill.
+  if (!/(^|\.)muse\.ai$/.test(location.hostname)) {
+    const back = document.createElement("button");
+    back.textContent = "← 回 Muse";
+    back.style.cssText = [
+      "position:fixed", "left:50%", "transform:translateX(-50%)",
+      "bottom:18px", "z-index:2147483001", "border:none",
+      "border-radius:999px", "padding:10px 22px", "font-size:16px",
+      "background:rgba(255,255,255,.85)", "color:#000",
+      "box-shadow:0 2px 10px rgba(0,0,0,.3)",
+    ].join(";");
+    back.addEventListener("click", () => {
+      if (history.length > 1) history.back();
+      else location.href = "https://muse.ai";
+    });
+    const mountBack = () => {
+      if (document.body && !document.body.contains(back)) {
+        document.body.appendChild(back);
+      }
+    };
+    mountBack();
+    document.addEventListener("DOMContentLoaded", mountBack);
+    setInterval(mountBack, 1500);
+  }
 
   const start = () => {
     new MutationObserver(scan).observe(document.documentElement, {
