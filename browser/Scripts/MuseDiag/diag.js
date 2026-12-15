@@ -1,5 +1,6 @@
 // Voice call: small card by default, tap 放大 for fullscreen,
-// tap 縮小 to go back. 字幕 button toggles caption text in fullscreen.
+// tap 縮小 to go back. 字幕 button toggles our own caption line,
+// which mirrors the newest chat text during the call.
 (() => {
   if (window.__museVoiceFs) return;
   window.__museVoiceFs = true;
@@ -23,31 +24,8 @@
     return null;
   }
 
-  function findCaption(video, controls) {
-    // Caption bubble: a positioned element near the card with real text,
-    // not containing the video or the buttons.
-    const card = controls ? controls.parentElement : video.parentElement;
-    let root = card;
-    for (let i = 0; i < 4 && root && root.parentElement &&
-         root.parentElement !== document.body; i++) {
-      root = root.parentElement;
-    }
-    if (!root) return null;
-    let best = null;
-    root.querySelectorAll("div").forEach((d) => {
-      if (d.contains(video) || (controls && d.contains(controls))) return;
-      const t = (d.textContent || "").trim();
-      if (t.length < 4 || t.length > 300) return;
-      const r = d.getBoundingClientRect();
-      if (r.width < 80 || r.height < 20 || r.height > 220) return;
-      if (!best || t.length > (best.textContent || "").trim().length) best = d;
-    });
-    return best;
-  }
-
   function setup(video) {
     const controls = findControls(video);
-    let caption = findCaption(video, controls);
     const saved = [];
     const save = (node) => {
       if (!node) return;
@@ -59,14 +37,10 @@
       });
     };
     save(video); save(controls);
-    const saveCaption = () => {
-      if (caption && !saved.some((x) => x.node === caption)) save(caption);
-    };
-    saveCaption();
 
     const bar = document.createElement("div");
     bar.style.cssText = [
-      "position:fixed", "right:12px", "bottom:170px",
+      "position:fixed", "right:12px", "bottom:320px",
       "z-index:2147483001", "display:flex", "gap:8px",
     ].join(";");
     const mkBtn = (label) => {
@@ -84,8 +58,62 @@
     captionBtn.style.display = "none";
     document.body.appendChild(bar);
 
+    // Our own caption line inside the fullscreen overlay.
+    const captionBox = document.createElement("div");
+    captionBox.style.cssText = [
+      "position:absolute", "left:16px", "right:16px", "bottom:110px",
+      "z-index:2", "background:rgba(0,0,0,.55)", "color:#fff",
+      "font-size:19px", "line-height:1.5", "padding:10px 14px",
+      "border-radius:14px", "text-align:center", "display:none",
+    ].join(";");
+
     let overlay = null;
     let captionOn = true;
+    let lastText = "";
+    const seen = new Set();
+
+    function newestChatText() {
+      // Latest visible text block outside our overlay/buttons:
+      // during a call the transcript lands in the chat as bubbles.
+      let best = "";
+      document.querySelectorAll("div").forEach((d) => {
+        if (overlay && overlay.contains(d)) return;
+        if (bar.contains(d)) return;
+        if (d.children.length > 3) return;
+        const t = (d.textContent || "").trim();
+        if (t.length < 2 || t.length > 200) return;
+        const r = d.getBoundingClientRect();
+        if (r.width < 60 || r.height < 18 || r.height > 200) return;
+        if (r.bottom < 0 || r.top > window.innerHeight) return;
+        if (!seen.has(t)) best = t;
+      });
+      return best;
+    }
+
+    function snapshotSeen() {
+      document.querySelectorAll("div").forEach((d) => {
+        const t = (d.textContent || "").trim();
+        if (t.length >= 2 && t.length <= 200) seen.add(t);
+      });
+    }
+    snapshotSeen();
+
+    const captionTimer = setInterval(() => {
+      if (!overlay) return;
+      const t = newestChatText();
+      if (t && t !== lastText) {
+        lastText = t;
+        seen.add(t);
+        captionBox.textContent = t;
+      }
+      captionBox.style.display =
+        captionOn && captionBox.textContent ? "block" : "none";
+    }, 700);
+
+    function setTranslateVisible(v) {
+      const b = document.getElementById("muse-translate-btn");
+      if (b) b.style.display = v ? "" : "none";
+    }
 
     function expand() {
       overlay = document.createElement("div");
@@ -102,16 +130,7 @@
         "border-radius:0!important",
       ].join(";");
       overlay.appendChild(video);
-      if (!caption) { caption = findCaption(video, controls); saveCaption(); }
-      if (caption) {
-        caption.style.cssText += [
-          ";position:absolute!important", "left:16px!important",
-          "right:16px!important", "bottom:110px!important",
-          "z-index:2!important", "margin:0!important",
-          "display:" + (captionOn ? "block" : "none") + "!important",
-        ].join(";");
-        overlay.appendChild(caption);
-      }
+      overlay.appendChild(captionBox);
       if (controls) {
         controls.style.cssText += [
           ";position:absolute!important", "left:50%!important",
@@ -123,21 +142,7 @@
       expandBtn.textContent = "縮小";
       captionBtn.style.display = "";
       bar.style.bottom = "100px";
-      // Caption may only appear once speech starts; keep looking.
-      const hunt = setInterval(() => {
-        if (!overlay) { clearInterval(hunt); return; }
-        if (!caption) { caption = findCaption(video, controls); saveCaption(); }
-        if (caption && !overlay.contains(caption)) {
-          caption.style.cssText += [
-            ";position:absolute!important", "left:16px!important",
-            "right:16px!important", "bottom:110px!important",
-            "z-index:2!important", "margin:0!important",
-            "display:" + (captionOn ? "block" : "none") + "!important",
-          ].join(";");
-          overlay.appendChild(caption);
-        }
-        if (caption && overlay.contains(caption)) clearInterval(hunt);
-      }, 800);
+      setTranslateVisible(false);
     }
 
     function shrink() {
@@ -151,7 +156,8 @@
       overlay = null;
       expandBtn.textContent = "放大";
       captionBtn.style.display = "none";
-      bar.style.bottom = "170px";
+      bar.style.bottom = "320px";
+      setTranslateVisible(true);
     }
 
     expandBtn.addEventListener("click", () => {
@@ -160,18 +166,8 @@
     captionBtn.addEventListener("click", () => {
       captionOn = !captionOn;
       captionBtn.textContent = captionOn ? "字幕關" : "字幕開";
-      if (!caption) { caption = findCaption(video, controls); saveCaption(); }
-      if (caption && overlay && !overlay.contains(caption)) {
-        caption.style.cssText += [
-          ";position:absolute!important", "left:16px!important",
-          "right:16px!important", "bottom:110px!important",
-          "z-index:2!important", "margin:0!important",
-        ].join(";");
-        overlay.appendChild(caption);
-      }
-      if (caption) {
-        caption.style.setProperty("display", captionOn ? "block" : "none", "important");
-      }
+      captionBox.style.display =
+        captionOn && captionBox.textContent ? "block" : "none";
     });
 
     const cleanup = setInterval(() => {
@@ -181,8 +177,10 @@
         (tracks.length && tracks.every((t) => t.readyState === "ended"));
       if (ended) {
         clearInterval(cleanup);
+        clearInterval(captionTimer);
         if (overlay) overlay.remove();
         bar.remove();
+        setTranslateVisible(true);
       }
     }, 1000);
   }

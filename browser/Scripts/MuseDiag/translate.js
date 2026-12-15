@@ -29,8 +29,9 @@
 
   const btn = document.createElement("button");
   btn.textContent = "譯";
+    btn.id = "muse-translate-btn";
   btn.style.cssText = [
-    "position:fixed", "left:12px", "bottom:170px", "z-index:2147483001",
+    "position:fixed", "left:12px", "bottom:122px", "z-index:2147483001",
     "width:44px", "height:44px", "border-radius:50%", "border:none",
     "background:#2f6fed", "color:#fff", "font-size:18px",
     "box-shadow:0 2px 8px rgba(0,0,0,.35)", "opacity:.92",
@@ -113,6 +114,7 @@
     originals.clear();
     translated = false;
     btn.textContent = "譯";
+    btn.id = "muse-translate-btn";
   }
 
   async function enable() {
