@@ -130,16 +130,24 @@ final class GPTBrowserViewController: UIViewController {
         view.addGestureRecognizer(forwardSwipe)
     }
 
+    private var edgeSwipeFired = false
+
     @objc private func edgeSwipeBack(_ gesture: UIScreenEdgePanGestureRecognizer) {
-        if gesture.state == .ended,
-           gesture.translation(in: view).x > 60 {
+        if gesture.state == .began { edgeSwipeFired = false }
+        if !edgeSwipeFired,
+           gesture.state == .changed || gesture.state == .ended,
+           gesture.translation(in: view).x > 40 {
+            edgeSwipeFired = true
             goBack()
         }
     }
 
     @objc private func edgeSwipeForward(_ gesture: UIScreenEdgePanGestureRecognizer) {
-        if gesture.state == .ended,
-           gesture.translation(in: view).x < -60 {
+        if gesture.state == .began { edgeSwipeFired = false }
+        if !edgeSwipeFired,
+           gesture.state == .changed || gesture.state == .ended,
+           gesture.translation(in: view).x < -40 {
+            edgeSwipeFired = true
             (displayedPopupSession ?? session).goForward()
         }
     }
