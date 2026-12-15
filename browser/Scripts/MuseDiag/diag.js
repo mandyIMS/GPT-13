@@ -197,56 +197,6 @@
     });
   }
 
-  // Edge swipe: left edge swipe right = back, right edge swipe left = forward.
-  let touchX = null, touchY = null;
-  const swipeStart = (x, y) => { touchX = x; touchY = y; };
-  const swipeEnd = (x, y) => {
-    if (touchX === null) return;
-    const dx = x - touchX;
-    const dy = Math.abs(y - touchY);
-    if (dy < 80) {
-      if (touchX < 44 && dx > 55) history.back();
-      else if (touchX > window.innerWidth - 44 && dx < -55) history.forward();
-    }
-    touchX = null; touchY = null;
-  };
-  document.addEventListener("touchstart", (e) => {
-    swipeStart(e.touches[0].clientX, e.touches[0].clientY);
-  }, { passive: true, capture: true });
-  document.addEventListener("touchend", (e) => {
-    swipeEnd(e.changedTouches[0].clientX, e.changedTouches[0].clientY);
-  }, { passive: true, capture: true });
-  document.addEventListener("pointerdown", (e) => swipeStart(e.clientX, e.clientY),
-    { passive: true, capture: true });
-  document.addEventListener("pointerup", (e) => swipeEnd(e.clientX, e.clientY),
-    { passive: true, capture: true });
-
-  // On external article pages the Muse bottom bar is gone (it belongs
-  // to the Muse page). Show a return pill.
-  if (!/(^|\.)muse\.ai$/.test(location.hostname)) {
-    const back = document.createElement("button");
-    back.textContent = "← 回 Muse";
-    back.style.cssText = [
-      "position:fixed", "left:50%", "transform:translateX(-50%)",
-      "bottom:18px", "z-index:2147483001", "border:none",
-      "border-radius:999px", "padding:10px 22px", "font-size:16px",
-      "background:rgba(255,255,255,.85)", "color:#000",
-      "box-shadow:0 2px 10px rgba(0,0,0,.3)",
-    ].join(";");
-    back.addEventListener("click", () => {
-      if (history.length > 1) history.back();
-      else location.href = "https://muse.ai";
-    });
-    const mountBack = () => {
-      if (document.body && !document.body.contains(back)) {
-        document.body.appendChild(back);
-      }
-    };
-    mountBack();
-    document.addEventListener("DOMContentLoaded", mountBack);
-    setInterval(mountBack, 1500);
-  }
-
   const start = () => {
     new MutationObserver(scan).observe(document.documentElement, {
       childList: true, subtree: true,
