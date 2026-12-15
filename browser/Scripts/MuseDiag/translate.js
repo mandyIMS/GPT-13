@@ -2,7 +2,6 @@
 // Floating button bottom-left: tap to translate, tap again to restore.
 (() => {
   if (window.__museTranslate) return;
-  if (/(^|\.)muse\.ai$/.test(location.hostname)) return;
   window.__museTranslate = true;
 
   const store = {
@@ -37,8 +36,14 @@
     "background:#2f6fed", "color:#fff", "font-size:18px",
     "box-shadow:0 2px 8px rgba(0,0,0,.35)", "opacity:.92",
   ].join(";");
+  const inTextChat = () => {
+    if (!/(^|\.)muse\.ai$/.test(location.hostname)) return false;
+    return !!document.querySelector(
+      'textarea[placeholder*="消息"], textarea[placeholder*="Message"], input[placeholder*="消息"]');
+  };
   const mount = () => {
     if (document.body && !document.body.contains(btn)) document.body.appendChild(btn);
+    btn.style.display = inTextChat() ? "none" : "";
   };
   mount();
   document.addEventListener("DOMContentLoaded", mount);

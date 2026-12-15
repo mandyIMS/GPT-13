@@ -59,6 +59,18 @@
     const captionBtn = mkBtn("字幕關");
     captionBtn.style.display = "none";
     document.body.appendChild(bar);
+    const placeBar = () => {
+      if (overlay) return;
+      const r = video.getBoundingClientRect();
+      if (r.width > 40) {
+        bar.style.left = "auto";
+        bar.style.right = Math.max(4, window.innerWidth - r.right + 6) + "px";
+        bar.style.top = "auto";
+        bar.style.bottom = Math.max(4, window.innerHeight - r.bottom + 6) + "px";
+      }
+    };
+    placeBar();
+    const placeTimer = setInterval(placeBar, 500);
 
     // Our own caption line inside the fullscreen overlay.
     const captionBox = document.createElement("div");
@@ -180,6 +192,7 @@
         (tracks.length && tracks.every((t) => t.readyState === "ended"));
       if (ended) {
         clearInterval(cleanup);
+        clearInterval(placeTimer);
         clearInterval(captionTimer);
         if (overlay) overlay.remove();
         bar.remove();
@@ -192,7 +205,7 @@
     document.querySelectorAll("video").forEach((v) => {
       if (v.srcObject && !done.has(v)) {
         done.add(v);
-        setTimeout(() => setup(v), 400);
+        setup(v);
       }
     });
   }
@@ -202,6 +215,7 @@
       childList: true, subtree: true,
     });
     scan();
+    setInterval(scan, 300);
   };
   if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", start);
