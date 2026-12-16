@@ -56,7 +56,7 @@
       return b;
     };
     const expandBtn = mkBtn("⤢");
-    expandBtn.style.cssText += ";width:38px;height:38px;padding:0;border-radius:50%;font-size:19px;line-height:38px;text-align:center;";
+    expandBtn.style.cssText += ";background:rgba(255,255,255,.45);color:rgba(0,0,0,.55);width:38px;height:38px;padding:0;border-radius:50%;font-size:19px;line-height:38px;text-align:center;";
     const captionBtn = mkBtn("字幕關");
     captionBtn.style.display = "none";
     document.body.appendChild(bar);
@@ -87,6 +87,7 @@
       "z-index:2", "background:rgba(0,0,0,.55)", "color:#fff",
       "font-size:19px", "line-height:1.5", "padding:10px 14px",
       "border-radius:14px", "text-align:center", "display:none",
+      "max-height:32vh", "overflow-y:auto",
     ].join(";");
 
     let captionOn = true;
@@ -102,7 +103,7 @@
         if (bar.contains(d)) return;
         if (d.children.length > 3) return;
         const t = (d.textContent || "").trim();
-        if (t.length < 2 || t.length > 200) return;
+        if (t.length < 2 || t.length > 600) return;
         const r = d.getBoundingClientRect();
         if (r.width < 60 || r.height < 18 || r.height > 200) return;
         if (r.bottom < 0 || r.top > window.innerHeight) return;
@@ -114,7 +115,7 @@
     function snapshotSeen() {
       document.querySelectorAll("div").forEach((d) => {
         const t = (d.textContent || "").trim();
-        if (t.length >= 2 && t.length <= 200) seen.add(t);
+        if (t.length >= 2 && t.length <= 600) seen.add(t);
       });
     }
     snapshotSeen();
@@ -126,6 +127,7 @@
         lastText = t;
         seen.add(t);
         captionBox.textContent = t;
+        captionBox.scrollTop = captionBox.scrollHeight;
       }
       captionBox.style.display =
         captionOn && captionBox.textContent ? "block" : "none";
@@ -205,10 +207,14 @@
         captionOn && captionBox.textContent ? "block" : "none";
     });
 
+    let hadStream = !!video.srcObject;
+    const setupAt = Date.now();
     const cleanup = setInterval(() => {
+      if (video.srcObject) hadStream = true;
       const tracks = video.srcObject && video.srcObject.getTracks
         ? video.srcObject.getTracks() : [];
-      const ended = !video.srcObject ||
+      const ended = (hadStream && !video.srcObject) ||
+        (!hadStream && Date.now() - setupAt > 30000) ||
         (tracks.length && tracks.every((t) => t.readyState === "ended"));
       if (ended) {
         clearInterval(cleanup);
@@ -223,7 +229,8 @@
 
   function scan() {
     document.querySelectorAll("video").forEach((v) => {
-      if (v.srcObject && !done.has(v)) {
+      const r = v.getBoundingClientRect();
+      if ((v.srcObject || (r.width > 60 && r.height > 60)) && !done.has(v)) {
         done.add(v);
         setup(v);
       }
@@ -235,7 +242,7 @@
       childList: true, subtree: true,
     });
     scan();
-    setInterval(scan, 300);
+    setInterval(scan, 100);
   };
   if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", start);
