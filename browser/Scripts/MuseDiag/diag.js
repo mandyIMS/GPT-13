@@ -64,10 +64,9 @@
       if (overlay) return;
       const r = video.getBoundingClientRect();
       if (r.width > 40) {
-        bar.style.left = "auto";
         bar.style.right = Math.max(4, window.innerWidth - r.right + 6) + "px";
-        bar.style.top = "auto";
-        bar.style.bottom = Math.max(4, window.innerHeight - r.bottom + 6) + "px";
+        bar.style.bottom = "auto";
+        bar.style.top = Math.max(4, r.top + 6) + "px";
       }
     };
     placeBar();
@@ -171,8 +170,7 @@
       overlay = null;
       expandBtn.textContent = "放大";
       captionBtn.style.display = "none";
-      bar.style.top = "auto";
-      bar.style.bottom = "320px";
+      placeBar();
     }
 
     expandBtn.addEventListener("click", () => {
@@ -208,46 +206,6 @@
         setup(v);
       }
     });
-  }
-
-  // Rescue bottom tab bar on muse.ai non-chat pages (missing in this app).
-  if (/(^|\.)muse\.ai$/.test(location.hostname)) {
-    const tabs = [
-      ["聊天", "https://muse.ai/"],
-      ["動態", "https://muse.ai/feed"],
-      ["構想", "https://muse.ai/ideas"],
-      ["目標", "https://muse.ai/goals"],
-      ["空間", "https://muse.ai/library/artifacts"],
-    ];
-    const nav = document.createElement("div");
-    nav.id = "muse-rescue-nav";
-    nav.style.cssText = [
-      "position:fixed", "left:0", "right:0", "bottom:0", "height:54px",
-      "z-index:2147482999", "background:rgba(255,255,255,.96)",
-      "display:flex", "border-top:1px solid rgba(0,0,0,.12)",
-    ].join(";");
-    tabs.forEach(([label, url]) => {
-      const a = document.createElement("a");
-      a.textContent = label;
-      a.href = url;
-      a.style.cssText = [
-        "flex:1", "display:flex", "align-items:center",
-        "justify-content:center", "color:#000", "font-size:15px",
-        "text-decoration:none",
-      ].join(";");
-      nav.appendChild(a);
-    });
-    const mountNav = () => {
-      const inChat = !!document.querySelector(
-        'textarea[placeholder*="消息"], textarea[placeholder*="Message"], textarea[placeholder*="傳送"]');
-      if (inChat) { nav.remove(); return; }
-      if (document.body && !document.body.contains(nav)) {
-        document.body.appendChild(nav);
-      }
-    };
-    mountNav();
-    document.addEventListener("DOMContentLoaded", mountNav);
-    setInterval(mountNav, 1000);
   }
 
   const start = () => {
