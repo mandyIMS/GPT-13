@@ -61,7 +61,7 @@
       return b;
     };
     const expandBtn = mkBtn("⤢");
-    expandBtn.style.cssText += ";background:rgba(255,255,255,.45);color:rgba(0,0,0,.55);width:38px;height:38px;padding:0;border-radius:50%;font-size:19px;line-height:38px;text-align:center;";
+    expandBtn.style.cssText += ";background:rgba(255,255,255,.32);color:rgba(0,0,0,.45);width:38px;height:38px;padding:0;border-radius:50%;font-size:19px;line-height:38px;text-align:center;";
     const captionBtn = mkBtn("字幕關");
     captionBtn.style.display = "none";
     document.body.appendChild(bar);
