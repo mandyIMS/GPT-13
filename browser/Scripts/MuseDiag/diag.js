@@ -168,6 +168,8 @@
         overlay.appendChild(controls);
       }
       expandBtn.textContent = "縮小";
+      expandBtn.style.background = "rgba(255,255,255,.72)";
+      expandBtn.style.color = "#000000";
       expandBtn.style.width = "auto";
       expandBtn.style.height = "auto";
       expandBtn.style.padding = "10px 14px";
@@ -192,6 +194,8 @@
       if (overlay) overlay.remove();
       overlay = null;
       expandBtn.textContent = "⤢";
+      expandBtn.style.background = "rgba(255,255,255,.32)";
+      expandBtn.style.color = "rgba(0,0,0,.45)";
       expandBtn.style.width = "38px";
       expandBtn.style.height = "38px";
       expandBtn.style.padding = "0";
