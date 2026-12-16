@@ -24,7 +24,11 @@
     return null;
   }
 
+  let activeSetup = false;
   function setup(video) {
+    if (activeSetup) return;
+    activeSetup = true;
+    document.querySelectorAll(".muse-voice-bar").forEach((b) => b.remove());
     setTranslateVisible(false);
     const controls = findControls(video);
     const saved = [];
@@ -40,6 +44,7 @@
     save(video); save(controls);
 
     const bar = document.createElement("div");
+    bar.className = "muse-voice-bar";
     bar.style.cssText = [
       "position:fixed", "right:4px", "bottom:320px",
       "z-index:2147483001", "display:flex", "gap:8px",
@@ -222,6 +227,8 @@
         clearInterval(captionTimer);
         if (overlay) overlay.remove();
         bar.remove();
+        document.querySelectorAll(".muse-voice-bar").forEach((b) => b.remove());
+        activeSetup = false;
         setTranslateVisible(true);
       }
     }, 1000);
