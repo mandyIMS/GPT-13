@@ -55,15 +55,23 @@
       bar.appendChild(b);
       return b;
     };
-    const expandBtn = mkBtn("放大");
+    const expandBtn = mkBtn("⤢");
+    expandBtn.style.cssText += ";width:38px;height:38px;padding:0;border-radius:50%;font-size:19px;line-height:38px;text-align:center;";
     const captionBtn = mkBtn("字幕關");
     captionBtn.style.display = "none";
     document.body.appendChild(bar);
     let overlay = null;
     const placeBar = () => {
       if (overlay) return;
+      const c = controls ? controls.getBoundingClientRect() : null;
       const r = video.getBoundingClientRect();
-      if (r.width > 40) {
+      if (c && c.width > 40) {
+        bar.style.right = "auto";
+        bar.style.left = Math.min(window.innerWidth - 46, c.right + 6) + "px";
+        bar.style.bottom = "auto";
+        bar.style.top = Math.max(4, c.top + (c.height - 38) / 2) + "px";
+      } else if (r.width > 40) {
+        bar.style.left = "auto";
         bar.style.right = Math.max(4, window.innerWidth - r.right + 6) + "px";
         bar.style.bottom = "auto";
         bar.style.top = Math.max(4, r.top + 6) + "px";
@@ -153,7 +161,15 @@
         overlay.appendChild(controls);
       }
       expandBtn.textContent = "縮小";
+      expandBtn.style.width = "auto";
+      expandBtn.style.height = "auto";
+      expandBtn.style.padding = "10px 14px";
+      expandBtn.style.borderRadius = "999px";
+      expandBtn.style.fontSize = "15px";
+      expandBtn.style.lineHeight = "normal";
       captionBtn.style.display = "";
+      bar.style.left = "auto";
+      bar.style.right = "2px";
       bar.style.top = "auto";
       bar.style.bottom = "36px";
       setTranslateVisible(false);
@@ -168,7 +184,13 @@
       });
       if (overlay) overlay.remove();
       overlay = null;
-      expandBtn.textContent = "放大";
+      expandBtn.textContent = "⤢";
+      expandBtn.style.width = "38px";
+      expandBtn.style.height = "38px";
+      expandBtn.style.padding = "0";
+      expandBtn.style.borderRadius = "50%";
+      expandBtn.style.fontSize = "19px";
+      expandBtn.style.lineHeight = "38px";
       captionBtn.style.display = "none";
       placeBar();
     }
