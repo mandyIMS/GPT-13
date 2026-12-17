@@ -252,7 +252,7 @@
   }
 
   const noteVoiceHash = () => {
-    if (location.hash.includes("muse-voice")) {
+    if (location.href.includes("muse-voice")) {
       try { localStorage.setItem("muse-voice-intent", String(Date.now())); } catch (e) {}
       if (!window.__museVoiceWatching) location.reload();
     }
@@ -328,11 +328,11 @@
     document.addEventListener("scroll", (ev) => {
       const el = ev.target;
       if (el && el.scrollTop > 0 && el !== document) {
-        try { sessionStorage.setItem(key + "-el", String(el.scrollTop)); } catch (e) {}
+        try { sessionStorage.setItem(key + "-el", String(el.scrollTop)); sessionStorage.setItem("muse-scroll-global", String(el.scrollTop)); } catch (e) {}
       }
     }, true);
     try {
-      const savedEl = Number(sessionStorage.getItem(key + "-el") || 0);
+      const savedEl = Number(sessionStorage.getItem(key + "-el") || sessionStorage.getItem("muse-scroll-global") || 0);
       if (savedEl > 0) {
         let n = 0;
         const restoreEl = setInterval(() => {
