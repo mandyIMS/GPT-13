@@ -257,6 +257,13 @@
   let voiceIntent = 0;
   try { voiceIntent = Number(localStorage.getItem("muse-voice-intent") || 0); } catch (e) {}
   if (voiceIntent && Date.now() - voiceIntent < 60000) {
+    const dbg = document.createElement("div");
+    dbg.style.cssText = "position:fixed;left:8px;right:8px;bottom:120px;z-index:2147483002;background:#000;color:#fff;font-size:13px;padding:8px;border-radius:10px;text-align:center;";
+    dbg.textContent = "語音捷徑：已收到，找電話圖示中";
+    const mountDbg = () => { if (document.body && !document.body.contains(dbg)) document.body.appendChild(dbg); };
+    mountDbg(); document.addEventListener("DOMContentLoaded", mountDbg);
+    setTimeout(() => dbg.remove(), 20000);
+    window.__museVoiceDbg = dbg;
     let tries = 0;
     const tapPhone = setInterval(() => {
       tries += 1;
@@ -281,6 +288,9 @@
         clearInterval(tapPhone);
         history.replaceState(null, "", location.pathname + location.search);
         try { localStorage.removeItem("muse-voice-intent"); } catch (e) {}
+        if (window.__museVoiceDbg) window.__museVoiceDbg.textContent = "語音捷徑：找到電話圖示，已自動按";
+        target.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+        target.dispatchEvent(new PointerEvent("pointerup", { bubbles: true }));
         target.click();
       }
     }, 500);
@@ -308,6 +318,27 @@
         }
       } catch (e) {}
     }, 500);
+    document.addEventListener("scroll", (ev) => {
+      const el = ev.target;
+      if (el && el.scrollTop > 0 && el !== document) {
+        try { sessionStorage.setItem(key + "-el", String(el.scrollTop)); } catch (e) {}
+      }
+    }, true);
+    try {
+      const savedEl = Number(sessionStorage.getItem(key + "-el") || 0);
+      if (savedEl > 0) {
+        let n = 0;
+        const restoreEl = setInterval(() => {
+          n += 1;
+          document.querySelectorAll("div").forEach((d) => {
+            if (d.scrollHeight > d.clientHeight + 200 && d.clientHeight > 300) {
+              d.scrollTop = savedEl;
+            }
+          });
+          if (n > 10) clearInterval(restoreEl);
+        }, 300);
+      }
+    } catch (e) {}
   }
 
   const start = () => {
