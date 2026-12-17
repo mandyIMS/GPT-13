@@ -248,6 +248,25 @@
     });
   }
 
+  if (location.hash.includes("muse-voice")) {
+    let tries = 0;
+    const tapPhone = setInterval(() => {
+      tries += 1;
+      if (tries > 40) { clearInterval(tapPhone); return; }
+      const btns = Array.from(document.querySelectorAll("button, [role=button]"));
+      const phone = btns.find((b) => {
+        const label = (b.getAttribute("aria-label") || "") + " " +
+          (b.getAttribute("title") || "");
+        return /語音|通話|電話|voice|call/i.test(label);
+      });
+      if (phone) {
+        clearInterval(tapPhone);
+        history.replaceState(null, "", location.pathname + location.search);
+        phone.click();
+      }
+    }, 500);
+  }
+
   const start = () => {
     new MutationObserver(scan).observe(document.documentElement, {
       childList: true, subtree: true,
