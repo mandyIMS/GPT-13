@@ -252,6 +252,11 @@
   }
 
   if (location.hash.includes("muse-voice")) {
+    try { localStorage.setItem("muse-voice-intent", String(Date.now())); } catch (e) {}
+  }
+  let voiceIntent = 0;
+  try { voiceIntent = Number(localStorage.getItem("muse-voice-intent") || 0); } catch (e) {}
+  if (voiceIntent && Date.now() - voiceIntent < 60000) {
     let tries = 0;
     const tapPhone = setInterval(() => {
       tries += 1;
@@ -275,8 +280,33 @@
       if (target) {
         clearInterval(tapPhone);
         history.replaceState(null, "", location.pathname + location.search);
+        try { localStorage.removeItem("muse-voice-intent"); } catch (e) {}
         target.click();
       }
+    }, 500);
+  }
+
+  if (/(^|\.)muse\.ai$/.test(location.hostname)) {
+    const key = "muse-scroll-" + location.pathname;
+    try {
+      const savedY = Number(sessionStorage.getItem(key) || 0);
+      if (savedY > 0) {
+        let n = 0;
+        const restore = setInterval(() => {
+          n += 1;
+          window.scrollTo(0, savedY);
+          if (n > 10 || Math.abs(window.scrollY - savedY) < 4) {
+            clearInterval(restore);
+          }
+        }, 300);
+      }
+    } catch (e) {}
+    setInterval(() => {
+      try {
+        if (window.scrollY > 0) {
+          sessionStorage.setItem(key, String(window.scrollY));
+        }
+      } catch (e) {}
     }, 500);
   }
 
