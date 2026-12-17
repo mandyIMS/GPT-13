@@ -165,6 +165,7 @@
         "border-radius:0!important",
       ].join(";");
       overlay.appendChild(video);
+      try { if (video.paused) video.play().catch(() => {}); } catch (e) {}
       overlay.appendChild(captionBox);
       if (controls) {
         controls.style.cssText += [
@@ -198,6 +199,7 @@
         else parent.appendChild(node);
         node.setAttribute("style", style);
       });
+      try { if (video.paused) video.play().catch(() => {}); } catch (e) {}
       if (overlay) overlay.remove();
       overlay = null;
       expandBtn.textContent = "⤢";
@@ -225,26 +227,44 @@
         captionOn && captionBox.textContent ? "block" : "none";
     });
 
-    let autoExpandTries = 0;
-    const tryAutoExpand = () => {
-      if (userInteracted || overlay || !document.body.contains(video)) {
-        clearInterval(autoExpandTimer);
-        return;
-      }
-      if (!controls) {
-        controls = findControls(video);
-        if (controls) save(controls);
-      }
-      autoExpandTries += 1;
-      if (controls || (video.srcObject && autoExpandTries >= 12)) {
-        clearInterval(autoExpandTimer);
-        expand();
-      } else if (autoExpandTries >= 25) {
-        clearInterval(autoExpandTimer);
-      }
-    };
-    const autoExpandTimer = setInterval(tryAutoExpand, 100);
-    tryAutoExpand();
+    let autoExpandTimer = null;
+    let autoExpandDelayTimer = null;
+    let shortcutTs = 0;
+    try { shortcutTs = Number(sessionStorage.getItem("muse-shortcut-fs") || 0); } catch (e) {}
+    if (shortcutTs && Date.now() - shortcutTs < 45000) {
+      let waitTries = 0;
+      autoExpandTimer = setInterval(() => {
+        waitTries += 1;
+        if (userInteracted || overlay || !document.body.contains(video)) {
+          clearInterval(autoExpandTimer);
+          autoExpandTimer = null;
+          return;
+        }
+        if (!controls) {
+          controls = findControls(video);
+          if (controls) save(controls);
+        }
+        const streamReady = !!video.srcObject && video.videoWidth > 0 && video.readyState >= 2;
+        if (streamReady && controls) {
+          clearInterval(autoExpandTimer);
+          autoExpandTimer = null;
+          try { sessionStorage.removeItem("muse-shortcut-fs"); } catch (e) {}
+          // Wait briefly after WebRTC video paints its first frame so React finishes wiring controls.
+          autoExpandDelayTimer = setTimeout(() => {
+            autoExpandDelayTimer = null;
+            if (!userInteracted && !overlay && document.body.contains(video) && video.srcObject) {
+              expand();
+            }
+          }, 500);
+          return;
+        }
+        if (waitTries >= 60) {
+          clearInterval(autoExpandTimer);
+          autoExpandTimer = null;
+          try { sessionStorage.removeItem("muse-shortcut-fs"); } catch (e) {}
+        }
+      }, 200);
+    }
 
     let hadStream = !!video.srcObject;
     const setupAt = Date.now();
@@ -258,7 +278,8 @@
         (tracks.length && tracks.every((t) => t.readyState === "ended"));
       if (ended) {
         clearInterval(cleanup);
-        clearInterval(autoExpandTimer);
+        if (autoExpandTimer) clearInterval(autoExpandTimer);
+        if (autoExpandDelayTimer) clearTimeout(autoExpandDelayTimer);
         clearInterval(placeTimer);
         clearInterval(captionTimer);
         if (overlay) overlay.remove();
@@ -414,6 +435,7 @@
         }
         if (res.el) {
           diagLog("voiceTap via=" + res.how + " el=" + describeEl(res.el));
+          try { sessionStorage.setItem("muse-shortcut-fs", String(Date.now())); } catch (e) {}
           try {
             ["pointerdown", "mousedown", "pointerup", "mouseup"].forEach((evt) => {
               res.el.dispatchEvent(new MouseEvent(evt, { bubbles: true, cancelable: true, view: window }));

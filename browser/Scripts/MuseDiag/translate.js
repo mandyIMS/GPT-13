@@ -44,12 +44,14 @@
   const inTextChat = () => {
     if (!/(^|\.)muse\.ai$/.test(location.hostname)) return false;
     if (location.pathname === "/" || /^\/chat/i.test(location.pathname)) return true;
-    const inputs = document.querySelectorAll("textarea, input, [contenteditable='true']");
+    const inputs = document.querySelectorAll("textarea, input, [contenteditable='true'], [role='textbox']");
     for (const el of inputs) {
+      const box = el.parentElement && el.parentElement.parentElement ? el.parentElement.parentElement : el;
       const hint = [
         el.getAttribute("placeholder") || "",
         el.getAttribute("aria-label") || "",
         el.getAttribute("data-placeholder") || "",
+        (box && box.textContent ? box.textContent.slice(0, 80) : ""),
       ].join(" ");
       if (/消息|訊息|傳送|发送|發送|Message|Ask|Chat/i.test(hint)) return true;
     }
