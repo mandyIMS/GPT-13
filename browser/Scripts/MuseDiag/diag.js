@@ -235,6 +235,7 @@
         if (overlay) overlay.remove();
         bar.remove();
         document.querySelectorAll(".muse-voice-bar").forEach((b) => b.remove());
+        done.delete(video);
         activeSetup = false;
         setTranslateVisible(true);
       }
@@ -297,6 +298,16 @@
       return `${tag}[${Math.round(r.left)},${Math.round(r.top)},${Math.round(r.width)}x${Math.round(r.height)}](${aria || title || tid || txt || "no-label"})`;
     };
 
+    const buttonLabelOf = (b) => [
+      b.getAttribute("aria-label") || "",
+      b.getAttribute("title") || "",
+      b.getAttribute("data-testid") || "",
+      (b.textContent || "").replace(/\s+/g, " ").trim().slice(0, 40),
+    ].join(" ").trim();
+
+    const EXCLUDED_BTN_RE = /更多|选项|選項|menu|more|设置|設定|setting|关闭|關閉|close|搜索|搜尋|search|返回|back|分享|share|头像|頭像|profile|login|登录|登入|新建|new chat/i;
+    const VOICE_BTN_RE = /語音|语音|通話|通话|電話|电话|連麥|连麦|語聊|语聊|voice|call|phone|speak|talk/i;
+
     const findVoiceButton = (allowPositionalFallback) => {
       const nodes = Array.from(document.querySelectorAll("button, [role=button], a[href]"));
       const visible = nodes.filter((b) => {
@@ -311,24 +322,27 @@
       const labeled = visible.find((b) => {
         const r = b.getBoundingClientRect();
         if (r.width > 240 && r.height > 110) return false;
-        const label = [
-          b.getAttribute("aria-label") || "",
-          b.getAttribute("title") || "",
-          b.getAttribute("data-testid") || "",
-          (b.textContent || "").replace(/\s+/g, " ").trim().slice(0, 40),
-        ].join(" ");
-        return /語音|通話|電話|voice|call|phone|speak/i.test(label);
+        const label = buttonLabelOf(b);
+        if (EXCLUDED_BTN_RE.test(label) && !VOICE_BTN_RE.test(label)) return false;
+        return VOICE_BTN_RE.test(label);
       });
       if (labeled) return { el: labeled, how: "label", visible };
 
       if (allowPositionalFallback) {
         const topBtns = visible.filter((b) => {
           const r = b.getBoundingClientRect();
-          return r.top < 140 && r.width > 22 && r.width < 90 &&
-            r.height > 20 && r.height < 90 && r.left > window.innerWidth * 0.55;
+          if (!(r.top < 140 && r.width > 22 && r.width < 90 &&
+                r.height > 20 && r.height < 90 && r.left > window.innerWidth * 0.55)) {
+            return false;
+          }
+          const label = buttonLabelOf(b);
+          return !EXCLUDED_BTN_RE.test(label);
         }).sort((a, b) => a.getBoundingClientRect().left - b.getBoundingClientRect().left);
         if (topBtns.length >= 2) {
           return { el: topBtns[topBtns.length - 2], how: "topRightFallback", visible };
+        }
+        if (topBtns.length === 1) {
+          return { el: topBtns[0], how: "topRightSingle", visible };
         }
       }
       return { el: null, how: "none", visible };
@@ -373,7 +387,11 @@
           return;
         }
 
-        const res = findVoiceButton(tries >= 6);
+        const res = findVoiceButton(tries >= 12);
+        if (!res.el && tries === 6) {
+          const sample = res.visible.slice(0, 15).map(describeEl).join(" | ");
+          diagLog("voiceScan route=" + location.pathname + " btns=" + (sample || "none"));
+        }
         if (res.el) {
           diagLog("voiceTap via=" + res.how + " el=" + describeEl(res.el));
           try {
