@@ -251,12 +251,19 @@
     });
   }
 
-  if (location.hash.includes("muse-voice")) {
-    try { localStorage.setItem("muse-voice-intent", String(Date.now())); } catch (e) {}
-  }
+  const noteVoiceHash = () => {
+    if (location.hash.includes("muse-voice")) {
+      try { localStorage.setItem("muse-voice-intent", String(Date.now())); } catch (e) {}
+      if (!window.__museVoiceWatching) location.reload();
+    }
+  };
+  noteVoiceHash();
+  window.addEventListener("hashchange", noteVoiceHash);
+  setInterval(noteVoiceHash, 700);
   let voiceIntent = 0;
   try { voiceIntent = Number(localStorage.getItem("muse-voice-intent") || 0); } catch (e) {}
   if (voiceIntent && Date.now() - voiceIntent < 60000) {
+    window.__museVoiceWatching = true;
     const dbg = document.createElement("div");
     dbg.style.cssText = "position:fixed;left:8px;right:8px;bottom:120px;z-index:2147483002;background:#000;color:#fff;font-size:13px;padding:8px;border-radius:10px;text-align:center;";
     dbg.textContent = "語音捷徑：已收到，找電話圖示中";
@@ -335,7 +342,7 @@
               d.scrollTop = savedEl;
             }
           });
-          if (n > 10) clearInterval(restoreEl);
+          if (n > 33) clearInterval(restoreEl);
         }, 300);
       }
     } catch (e) {}
