@@ -1,6 +1,6 @@
-// Voice call: small card by default, tap 放大 for fullscreen,
-// tap 縮小 to go back. 字幕 button toggles our own caption line,
-// which mirrors the newest chat text during the call.
+// Voice call: opens in fullscreen by default once the call video mounts;
+// tap 縮小 to shrink back to the small card, tap ⤢ to expand again.
+// 字幕 button toggles our own caption line mirroring newest chat text.
 (() => {
   if (window.__museVoiceFs) return;
   window.__museVoiceFs = true;
@@ -30,7 +30,7 @@
     activeSetup = true;
     document.querySelectorAll(".muse-voice-bar").forEach((b) => b.remove());
     setTranslateVisible(false);
-    const controls = findControls(video);
+    let controls = findControls(video);
     const saved = [];
     const save = (node) => {
       if (!node) return;
@@ -213,7 +213,9 @@
       placeBar();
     }
 
+    let userInteracted = false;
     expandBtn.addEventListener("click", () => {
+      userInteracted = true;
       if (overlay) shrink(); else expand();
     });
     captionBtn.addEventListener("click", () => {
@@ -222,6 +224,27 @@
       captionBox.style.display =
         captionOn && captionBox.textContent ? "block" : "none";
     });
+
+    let autoExpandTries = 0;
+    const tryAutoExpand = () => {
+      if (userInteracted || overlay || !document.body.contains(video)) {
+        clearInterval(autoExpandTimer);
+        return;
+      }
+      if (!controls) {
+        controls = findControls(video);
+        if (controls) save(controls);
+      }
+      autoExpandTries += 1;
+      if (controls || (video.srcObject && autoExpandTries >= 12)) {
+        clearInterval(autoExpandTimer);
+        expand();
+      } else if (autoExpandTries >= 25) {
+        clearInterval(autoExpandTimer);
+      }
+    };
+    const autoExpandTimer = setInterval(tryAutoExpand, 100);
+    tryAutoExpand();
 
     let hadStream = !!video.srcObject;
     const setupAt = Date.now();
@@ -235,6 +258,7 @@
         (tracks.length && tracks.every((t) => t.readyState === "ended"));
       if (ended) {
         clearInterval(cleanup);
+        clearInterval(autoExpandTimer);
         clearInterval(placeTimer);
         clearInterval(captionTimer);
         if (overlay) overlay.remove();
@@ -248,9 +272,11 @@
   }
 
   function scan() {
+    const onFeed = /(^|\.)muse\.ai$/.test(location.hostname) && location.pathname.startsWith("/feed");
     document.querySelectorAll("video").forEach((v) => {
+      if (done.has(v)) return;
       const r = v.getBoundingClientRect();
-      if ((v.srcObject || (r.width > 60 && r.height > 60)) && !done.has(v)) {
+      if (v.srcObject || (!onFeed && r.width > 60 && r.height > 60)) {
         done.add(v);
         setup(v);
       }
