@@ -395,7 +395,11 @@ final class GPTBrowserViewController: UIViewController {
             return
         }
         GPTSiteStore.select(site)
-        switchToSite(site.url)
+        if url.path.lowercased().contains("voice") {
+            switchToSite(URL(string: "https://muse.ai/#muse-voice")!)
+        } else {
+            switchToSite(site.url)
+        }
     }
 
     private func navigationContext(
