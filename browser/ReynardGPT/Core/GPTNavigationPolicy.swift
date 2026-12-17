@@ -150,7 +150,7 @@ enum GPTDeepLink {
     static let scheme = "muse13v3"
 
     static func site(for url: URL) -> GPTSite? {
-        guard url.scheme?.lowercased() == scheme,
+        guard ["muse13v3","museweb","mandymuse"].contains(url.scheme?.lowercased() ?? ""),
               var host = url.host?.lowercased(),
               !host.isEmpty else {
             return nil
