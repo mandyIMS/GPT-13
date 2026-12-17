@@ -269,7 +269,7 @@ final class GPTBrowserViewController: UIViewController {
         }
         let voiceLaunch = launchDeepLinkURL?.path.lowercased().contains("voice") ?? false
         let initialURL = ProcessInfo.processInfo.environment["REYNARD_UI_TEST_URL"]
-            ?? (voiceLaunch ? "https://muse.ai/#muse-voice"
+            ?? (voiceLaunch ? "https://muse.ai/?muse-voice=1"
                             : GPTNavigationPolicy.homeURL.absoluteString)
         if let url = URL(string: initialURL) {
             currentURL = url
@@ -398,7 +398,7 @@ final class GPTBrowserViewController: UIViewController {
         }
         GPTSiteStore.select(site)
         if url.path.lowercased().contains("voice") {
-            switchToSite(URL(string: "https://muse.ai/#muse-voice")!)
+            switchToSite(URL(string: "https://muse.ai/?muse-voice=1")!)
         } else {
             switchToSite(site.url)
         }
