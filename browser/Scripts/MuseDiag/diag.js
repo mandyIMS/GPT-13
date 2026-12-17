@@ -68,6 +68,8 @@
     let overlay = null;
     const placeBar = () => {
       if (overlay) return;
+      if (!document.body.contains(video)) { bar.style.display = "none"; return; }
+      bar.style.display = "flex";
       const c = controls ? controls.getBoundingClientRect() : null;
       const r = video.getBoundingClientRect();
       if (c && c.width > 40) {
@@ -222,7 +224,8 @@
       if (video.srcObject) hadStream = true;
       const tracks = video.srcObject && video.srcObject.getTracks
         ? video.srcObject.getTracks() : [];
-      const ended = (hadStream && !video.srcObject) ||
+      const ended = !document.body.contains(video) ||
+        (hadStream && !video.srcObject) ||
         (!hadStream && Date.now() - setupAt > 30000) ||
         (tracks.length && tracks.every((t) => t.readyState === "ended"));
       if (ended) {
@@ -252,17 +255,27 @@
     let tries = 0;
     const tapPhone = setInterval(() => {
       tries += 1;
-      if (tries > 40) { clearInterval(tapPhone); return; }
+      if (tries > 60) { clearInterval(tapPhone); return; }
       const btns = Array.from(document.querySelectorAll("button, [role=button]"));
       const phone = btns.find((b) => {
         const label = (b.getAttribute("aria-label") || "") + " " +
           (b.getAttribute("title") || "");
         return /語音|通話|電話|voice|call/i.test(label);
       });
-      if (phone) {
+      let target = phone;
+      if (!target) {
+        const topBtns = btns.filter((b) => {
+          const r = b.getBoundingClientRect();
+          return r.top < 140 && r.width > 24 && r.width < 90 &&
+            r.left > window.innerWidth * 0.55;
+        }).sort((a, b) =>
+          a.getBoundingClientRect().left - b.getBoundingClientRect().left);
+        if (topBtns.length >= 2) target = topBtns[topBtns.length - 2];
+      }
+      if (target) {
         clearInterval(tapPhone);
         history.replaceState(null, "", location.pathname + location.search);
-        phone.click();
+        target.click();
       }
     }, 500);
   }
