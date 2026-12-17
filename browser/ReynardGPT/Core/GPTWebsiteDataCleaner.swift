@@ -108,6 +108,7 @@ enum GPTWebsiteDataCleaner {
 enum GPTMediaDiagnostics {
     private static let entriesKey = "GPTMediaDiagnostics.entries"
     private static let maxEntries = 200
+    private static let logLock = NSLock()
 
     static func liveSummary() -> String {
         let audioStatus: String
@@ -137,10 +138,13 @@ enum GPTMediaDiagnostics {
         return "TCC=\(audioStatus) rec=\(recPerm) cat=\(cat) mode=\(mode) avail=[\(avail)] in=[\(routeIn)] out=[\(routeOut)]"
     }
 
-    // Diagnostics recording removed at user's request (round 12).
-    static func record(_ event: String) {}
+    static func record(_ event: String) {
+        appendLine(event)
+    }
 
-    static func recordJS(_ event: String) {}
+    static func recordJS(_ event: String) {
+        appendLine("JS: \(event)")
+    }
 
     /// Records build identity and whether the diagnostic extension
     /// files and chrome.manifest registration are present in the app
@@ -189,6 +193,8 @@ enum GPTMediaDiagnostics {
         let stamp = formatter.string(from: Date())
         let line = "[\(stamp)] \(body)"
 
+        logLock.lock()
+        defer { logLock.unlock() }
         let defaults = UserDefaults.standard
         var entries = defaults.stringArray(forKey: entriesKey) ?? []
         entries.append(line)

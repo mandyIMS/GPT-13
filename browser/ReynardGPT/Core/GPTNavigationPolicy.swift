@@ -149,11 +149,44 @@ enum GPTSiteStore {
 enum GPTDeepLink {
     static let scheme = "muse13v3"
 
+    private static var allowedSchemes: Set<String> {
+        var schemes: Set<String> = ["muse13v3", "museweb", "mandymuse"]
+        if let urlTypes = Bundle.main.object(forInfoDictionaryKey: "CFBundleURLTypes") as? [[String: Any]] {
+            for entry in urlTypes {
+                if let list = entry["CFBundleURLSchemes"] as? [String] {
+                    for item in list where !item.isEmpty {
+                        schemes.insert(item.lowercased())
+                    }
+                }
+            }
+        }
+        return schemes
+    }
+
+    static func hasSupportedScheme(_ url: URL) -> Bool {
+        guard let scheme = url.scheme?.lowercased(), !scheme.isEmpty else {
+            return false
+        }
+        return allowedSchemes.contains(scheme)
+    }
+
+    static func isVoiceDeepLink(_ url: URL) -> Bool {
+        guard hasSupportedScheme(url) else { return false }
+        if url.host?.lowercased() == "voice" { return true }
+        if url.path.lowercased().contains("voice") { return true }
+        if url.query?.lowercased().contains("voice") == true { return true }
+        if url.fragment?.lowercased().contains("voice") == true { return true }
+        return false
+    }
+
     static func site(for url: URL) -> GPTSite? {
-        guard ["muse13v3","museweb","mandymuse"].contains(url.scheme?.lowercased() ?? ""),
+        guard hasSupportedScheme(url),
               var host = url.host?.lowercased(),
               !host.isEmpty else {
             return nil
+        }
+        if host == "voice" {
+            return GPTSiteStore.existingSite(forHost: "muse.ai")
         }
         if host.hasPrefix("www.") {
             host = String(host.dropFirst("www.".count))

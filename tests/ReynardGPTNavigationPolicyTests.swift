@@ -428,6 +428,19 @@ if lookalikeGitHubConfiguration.userAgentOverride?.contains("Safari/604.1") == t
 if GPTDeepLink.site(for: URL(string: "muse13v3://muse.ai")!)?.name != "Muse" {
     failures.append("Deep link to Muse does not resolve to the Muse site")
 }
+if GPTDeepLink.site(for: URL(string: "muse13v3://voice")!)?.name != "Muse" {
+    failures.append("Host-only voice deep link does not resolve to Muse")
+}
+if GPTDeepLink.site(for: URL(string: "museweb://muse.ai/voice")!)?.name != "Muse"
+    || !GPTDeepLink.isVoiceDeepLink(URL(string: "museweb://muse.ai/voice")!) {
+    failures.append("museweb voice deep link does not resolve cleanly")
+}
+if !GPTDeepLink.isVoiceDeepLink(URL(string: "mandymuse://voice")!) {
+    failures.append("mandymuse host-only voice deep link not recognized")
+}
+if GPTDeepLink.isVoiceDeepLink(URL(string: "https://muse.ai/voice")!) {
+    failures.append("HTTPS URL must not count as voice deep link")
+}
 if GPTDeepLink.site(for: URL(string: "muse13v3://claude.ai")!)?.name != "Claude" {
     failures.append("Deep link to Claude does not resolve to the Claude site")
 }

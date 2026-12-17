@@ -58,6 +58,7 @@ final class GPTBrowserViewController: UIViewController {
     /// Deep link the app was launched with, if any. Applied once as the
     /// initial page instead of the selected site.
     var launchDeepLinkURL: URL?
+    private var pendingVoiceIntentDate: Date?
     private var lastExternalOpen: (url: URL, date: Date)?
     private var lastNewWindowLoad: (url: URL, date: Date)?
     private var didLoadInitialURL = false
@@ -263,14 +264,18 @@ final class GPTBrowserViewController: UIViewController {
         session.setActive(true)
         session.setFocused(true)
         geckoView.session = session
-        if let launchURL = launchDeepLinkURL,
-           let site = GPTDeepLink.site(for: launchURL) {
-            GPTSiteStore.select(site)
+        let launchURL = launchDeepLinkURL
+        let launchSite = launchURL.flatMap { GPTDeepLink.site(for: $0) }
+        if let launchSite {
+            GPTSiteStore.select(launchSite)
         }
-        let voiceLaunch = launchDeepLinkURL?.path.lowercased().contains("voice") ?? false
+        let voiceLaunch = launchURL.map { GPTDeepLink.isVoiceDeepLink($0) } ?? false
+        if voiceLaunch {
+            pendingVoiceIntentDate = Date()
+        }
         let initialURL = ProcessInfo.processInfo.environment["REYNARD_UI_TEST_URL"]
-            ?? (voiceLaunch ? "https://muse.ai/?muse-voice=1"
-                            : GPTNavigationPolicy.homeURL.absoluteString)
+            ?? launchSite?.url.absoluteString
+            ?? (voiceLaunch ? "https://muse.ai/" : GPTNavigationPolicy.homeURL.absoluteString)
         if let url = URL(string: initialURL) {
             currentURL = url
         }
@@ -285,6 +290,11 @@ final class GPTBrowserViewController: UIViewController {
         // page after success, after the last attempt, or after a safety
         // timeout, whichever comes first.
         GPTMediaDiagnostics.recordBundleDiagState()
+        if let launchURL {
+            GPTMediaDiagnostics.record(
+                "coldDeepLink=\(launchURL.absoluteString) site=\(launchSite?.name ?? "nil") voice=\(voiceLaunch)"
+            )
+        }
         Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: 4_000_000_000)
             self?.loadInitialURLOnce(initialURL)
@@ -391,17 +401,24 @@ final class GPTBrowserViewController: UIViewController {
     /// Unknown hosts are ignored. When the view has not loaded yet, the
     /// link is kept and applied as the initial page instead.
     func openDeepLink(_ url: URL) {
-        guard let site = GPTDeepLink.site(for: url) else { return }
+        let resolvedSite = GPTDeepLink.site(for: url)
+        let isVoice = GPTDeepLink.isVoiceDeepLink(url)
+        GPTMediaDiagnostics.record(
+            "openDeepLink=\(url.absoluteString) site=\(resolvedSite?.name ?? "nil") voice=\(isVoice) loaded=\(isViewLoaded)"
+        )
+        guard let site = resolvedSite else { return }
         guard isViewLoaded else {
             launchDeepLinkURL = url
             return
         }
         GPTSiteStore.select(site)
-        if url.path.lowercased().contains("voice") {
-            switchToSite(URL(string: "https://muse.ai/?muse-voice=1")!)
-        } else {
-            switchToSite(site.url)
+        if isVoice {
+            pendingVoiceIntentDate = Date()
         }
+        if displayedPopupSession != nil {
+            hideLoginPopup()
+        }
+        switchToSite(site.url)
     }
 
     private func navigationContext(
@@ -1103,6 +1120,16 @@ extension GPTBrowserViewController: PromptDelegate {
             if request.message == "__GPT_DIAG__" {
                 GPTMediaDiagnostics.recordJS(request.value)
                 return .text("ok")
+            }
+            if request.message == "__GPT_VOICE_CONSUME__" {
+                if let intentDate = pendingVoiceIntentDate,
+                   Date().timeIntervalSince(intentDate) <= 60 {
+                    pendingVoiceIntentDate = nil
+                    let age = String(format: "%.1f", Date().timeIntervalSince(intentDate))
+                    GPTMediaDiagnostics.record("voiceConsume=1 age=\(age)s")
+                    return .text("1")
+                }
+                return .text("0")
             }
             return await presentTextPrompt(request)
         case .auth(let request):

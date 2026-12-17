@@ -251,101 +251,566 @@
     });
   }
 
-  const noteVoiceHash = () => {
-    if (location.href.includes("muse-voice")) {
-      try { localStorage.setItem("muse-voice-intent", String(Date.now())); } catch (e) {}
-      if (!window.__museVoiceWatching) location.reload();
-    }
-  };
-  noteVoiceHash();
-  window.addEventListener("hashchange", noteVoiceHash);
-  setInterval(noteVoiceHash, 700);
-  let voiceIntent = 0;
-  try { voiceIntent = Number(localStorage.getItem("muse-voice-intent") || 0); } catch (e) {}
-  if (voiceIntent && Date.now() - voiceIntent < 60000) {
-    window.__museVoiceWatching = true;
-    const dbg = document.createElement("div");
-    dbg.style.cssText = "position:fixed;left:8px;right:8px;bottom:120px;z-index:2147483002;background:#000;color:#fff;font-size:13px;padding:8px;border-radius:10px;text-align:center;";
-    dbg.textContent = "語音捷徑：已收到，找電話圖示中";
-    const mountDbg = () => { if (document.body && !document.body.contains(dbg)) document.body.appendChild(dbg); };
-    mountDbg(); document.addEventListener("DOMContentLoaded", mountDbg);
-    setTimeout(() => dbg.remove(), 20000);
-    window.__museVoiceDbg = dbg;
-    let tries = 0;
-    const tapPhone = setInterval(() => {
-      tries += 1;
-      if (tries > 60) { clearInterval(tapPhone); return; }
-      const btns = Array.from(document.querySelectorAll("button, [role=button]"));
-      const phone = btns.find((b) => {
-        const label = (b.getAttribute("aria-label") || "") + " " +
-          (b.getAttribute("title") || "");
-        return /語音|通話|電話|voice|call/i.test(label);
-      });
-      let target = phone;
-      if (!target) {
-        const topBtns = btns.filter((b) => {
-          const r = b.getBoundingClientRect();
-          return r.top < 140 && r.width > 24 && r.width < 90 &&
-            r.left > window.innerWidth * 0.55;
-        }).sort((a, b) =>
-          a.getBoundingClientRect().left - b.getBoundingClientRect().left);
-        if (topBtns.length >= 2) target = topBtns[topBtns.length - 2];
-      }
-      if (target) {
-        clearInterval(tapPhone);
-        history.replaceState(null, "", location.pathname + location.search);
-        try { localStorage.removeItem("muse-voice-intent"); } catch (e) {}
-        if (window.__museVoiceDbg) window.__museVoiceDbg.textContent = "語音捷徑：找到電話圖示，已自動按";
-        target.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
-        target.dispatchEvent(new PointerEvent("pointerup", { bubbles: true }));
-        target.click();
-      }
-    }, 500);
-  }
+  const isTopFrame = (() => {
+    try { return window === window.top; } catch (e) { return true; }
+  })();
 
-  if (/(^|\.)muse\.ai$/.test(location.hostname)) {
-    const key = "muse-scroll-" + location.pathname;
-    try {
-      const savedY = Number(sessionStorage.getItem(key) || 0);
-      if (savedY > 0) {
-        let n = 0;
-        const restore = setInterval(() => {
-          n += 1;
-          window.scrollTo(0, savedY);
-          if (n > 10 || Math.abs(window.scrollY - savedY) < 4) {
-            clearInterval(restore);
-          }
-        }, 300);
-      }
-    } catch (e) {}
-    setInterval(() => {
+  const diagLog = (msg) => {
+    try { window.prompt("__GPT_DIAG__", String(msg)); } catch (e) {}
+  };
+
+  if (isTopFrame) {
+    const VOICE_INTENT_KEY = "muse-voice-intent";
+    const consumeSwiftVoiceIntent = () => {
       try {
-        if (window.scrollY > 0) {
-          sessionStorage.setItem(key, String(window.scrollY));
+        return window.prompt("__GPT_VOICE_CONSUME__", "") === "1";
+      } catch (e) {
+        return false;
+      }
+    };
+
+    const stripVoiceQueryIfNeeded = () => {
+      try {
+        const u = new URL(location.href);
+        let changed = false;
+        if (u.searchParams.has("muse-voice")) {
+          u.searchParams.delete("muse-voice");
+          changed = true;
+        }
+        if (u.hash && u.hash.includes("muse-voice")) {
+          u.hash = "";
+          changed = true;
+        }
+        if (changed) {
+          history.replaceState(null, "", u.pathname + u.search + u.hash);
         }
       } catch (e) {}
-    }, 500);
+    };
+
+    const describeEl = (el) => {
+      const r = el.getBoundingClientRect();
+      const aria = (el.getAttribute("aria-label") || "").trim();
+      const title = (el.getAttribute("title") || "").trim();
+      const tid = (el.getAttribute("data-testid") || "").trim();
+      const txt = (el.textContent || "").replace(/\s+/g, " ").trim().slice(0, 24);
+      const tag = el.tagName.toLowerCase();
+      return `${tag}[${Math.round(r.left)},${Math.round(r.top)},${Math.round(r.width)}x${Math.round(r.height)}](${aria || title || tid || txt || "no-label"})`;
+    };
+
+    const findVoiceButton = (allowPositionalFallback) => {
+      const nodes = Array.from(document.querySelectorAll("button, [role=button], a[href]"));
+      const visible = nodes.filter((b) => {
+        if (b.disabled) return false;
+        if (b.closest && b.closest(".muse-voice-bar")) return false;
+        const r = b.getBoundingClientRect();
+        if (r.width < 12 || r.height < 12 || r.bottom <= 0 || r.top >= window.innerHeight) return false;
+        const st = getComputedStyle(b);
+        return st.visibility !== "hidden" && st.display !== "none";
+      });
+
+      const labeled = visible.find((b) => {
+        const r = b.getBoundingClientRect();
+        if (r.width > 240 && r.height > 110) return false;
+        const label = [
+          b.getAttribute("aria-label") || "",
+          b.getAttribute("title") || "",
+          b.getAttribute("data-testid") || "",
+          (b.textContent || "").replace(/\s+/g, " ").trim().slice(0, 40),
+        ].join(" ");
+        return /語音|通話|電話|voice|call|phone|speak/i.test(label);
+      });
+      if (labeled) return { el: labeled, how: "label", visible };
+
+      if (allowPositionalFallback) {
+        const topBtns = visible.filter((b) => {
+          const r = b.getBoundingClientRect();
+          return r.top < 140 && r.width > 22 && r.width < 90 &&
+            r.height > 20 && r.height < 90 && r.left > window.innerWidth * 0.55;
+        }).sort((a, b) => a.getBoundingClientRect().left - b.getBoundingClientRect().left);
+        if (topBtns.length >= 2) {
+          return { el: topBtns[topBtns.length - 2], how: "topRightFallback", visible };
+        }
+      }
+      return { el: null, how: "none", visible };
+    };
+
+    const startVoiceWatch = () => {
+      if (window.__museVoiceWatching) return;
+      window.__museVoiceWatching = true;
+      diagLog("voiceWatch start route=" + location.pathname + location.search);
+
+      const dbg = document.createElement("div");
+      dbg.style.cssText = "position:fixed;left:8px;right:8px;bottom:120px;z-index:2147483002;background:rgba(0,0,0,.82);color:#fff;font-size:13px;padding:8px 12px;border-radius:10px;text-align:center;pointer-events:none;";
+      dbg.textContent = "語音捷徑：已收到，找電話圖示中";
+      const mountDbg = () => {
+        if (document.body && !document.body.contains(dbg)) document.body.appendChild(dbg);
+      };
+      mountDbg();
+      document.addEventListener("DOMContentLoaded", mountDbg);
+      window.__museVoiceDbg = dbg;
+
+      let tries = 0;
+      const finish = (text, clearIntent) => {
+        clearInterval(tapPhone);
+        window.__museVoiceWatching = false;
+        if (clearIntent) {
+          try { localStorage.removeItem(VOICE_INTENT_KEY); } catch (e) {}
+          stripVoiceQueryIfNeeded();
+        }
+        if (window.__museVoiceDbg) {
+          window.__museVoiceDbg.textContent = text;
+          setTimeout(() => dbg.remove(), 4000);
+        }
+      };
+
+      const tapPhone = setInterval(() => {
+        tries += 1;
+        const alreadyInCall = !!document.querySelector(".muse-voice-bar") ||
+          Array.from(document.querySelectorAll("video")).some((v) => !!v.srcObject);
+        if (alreadyInCall) {
+          diagLog("voiceAlreadyActive");
+          finish("語音捷徑：通話已啟動", true);
+          return;
+        }
+
+        const res = findVoiceButton(tries >= 6);
+        if (res.el) {
+          diagLog("voiceTap via=" + res.how + " el=" + describeEl(res.el));
+          try {
+            ["pointerdown", "mousedown", "pointerup", "mouseup"].forEach((evt) => {
+              res.el.dispatchEvent(new MouseEvent(evt, { bubbles: true, cancelable: true, view: window }));
+            });
+            res.el.click();
+          } catch (e) {}
+          finish("語音捷徑：已點擊通話圖示", true);
+          return;
+        }
+
+        if (tries >= 45) {
+          const sample = res.visible.slice(0, 12).map(describeEl).join(" | ");
+          diagLog("voiceTimeout route=" + location.pathname + " btns=" + (sample || "none"));
+          finish("語音捷徑：逾時未找到通話按鈕", true);
+        }
+      }, 400);
+    };
+
+    const checkVoiceIntent = () => {
+      let active = false;
+      try {
+        if (location.href.includes("muse-voice")) {
+          localStorage.setItem(VOICE_INTENT_KEY, String(Date.now()));
+          stripVoiceQueryIfNeeded();
+          active = true;
+        }
+      } catch (e) {}
+      if (!active && consumeSwiftVoiceIntent()) {
+        try { localStorage.setItem(VOICE_INTENT_KEY, String(Date.now())); } catch (e) {}
+        active = true;
+      }
+      if (!active) {
+        try {
+          const ts = Number(localStorage.getItem(VOICE_INTENT_KEY) || 0);
+          if (ts && Date.now() - ts < 60000) active = true;
+        } catch (e) {}
+      }
+      if (active) startVoiceWatch();
+    };
+
+    if (document.readyState === "loading") {
+      document.addEventListener("DOMContentLoaded", checkVoiceIntent);
+    } else {
+      checkVoiceIntent();
+    }
+    window.addEventListener("pageshow", checkVoiceIntent);
+    window.addEventListener("focus", checkVoiceIntent);
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible") checkVoiceIntent();
+    });
+    window.addEventListener("hashchange", checkVoiceIntent);
+    // Warm-launch focus or async script readiness window (15s after load).
+    let voiceChecks = 0;
+    const voiceBurst = setInterval(() => {
+      voiceChecks += 1;
+      checkVoiceIntent();
+      if (voiceChecks >= 15) clearInterval(voiceBurst);
+    }, 1000);
+  }
+
+  if (isTopFrame && /(^|\.)muse\.ai$/.test(location.hostname)) {
+    try { history.scrollRestoration = "manual"; } catch (e) {}
+
+    const ROUTE_KEY_PREFIX = "muse-feed-v2:";
+    const routeKeyOf = () => location.pathname + location.search;
+    const isRootScroller = (el) =>
+      !el || el === document || el === document.documentElement || el === document.body;
+
+    const getScrollTop = (el) => {
+      if (isRootScroller(el)) {
+        return Math.max(window.scrollY || 0, (document.scrollingElement && document.scrollingElement.scrollTop) || 0);
+      }
+      return el.scrollTop || 0;
+    };
+
+    const setScrollTop = (el, val) => {
+      const target = Math.max(0, val);
+      if (isRootScroller(el)) {
+        window.scrollTo(0, target);
+        if (document.scrollingElement) document.scrollingElement.scrollTop = target;
+        return;
+      }
+      el.scrollTop = target;
+    };
+
+    const getMetrics = (el) => {
+      if (isRootScroller(el)) {
+        const se = document.scrollingElement || document.documentElement;
+        return {
+          top: getScrollTop(el),
+          max: Math.max(0, (se ? se.scrollHeight : 0) - window.innerHeight),
+          clientH: window.innerHeight,
+        };
+      }
+      return {
+        top: el.scrollTop || 0,
+        max: Math.max(0, el.scrollHeight - el.clientHeight),
+        clientH: el.clientHeight || 0,
+      };
+    };
+
+    const isEligibleScroller = (el) => {
+      if (!el || el === document) return false;
+      if (isRootScroller(el)) {
+        const m = getMetrics(el);
+        return m.max > 80;
+      }
+      if (!document.body || !document.body.contains(el)) return false;
+      if (el.closest && el.closest(".muse-voice-bar")) return false;
+      const st = getComputedStyle(el);
+      if (!/(auto|scroll|overlay)/.test(st.overflowY)) return false;
+      const r = el.getBoundingClientRect();
+      if (r.width < Math.min(260, window.innerWidth * 0.5) || r.height < 220) return false;
+      return el.scrollHeight > el.clientHeight + 80;
+    };
+
+    let activeScroller = null;
+    const findBestScroller = () => {
+      if (activeScroller && isEligibleScroller(activeScroller)) return activeScroller;
+      let best = null;
+      let bestScore = -1;
+      const rootEl = document.scrollingElement || document.documentElement;
+      if (isEligibleScroller(rootEl)) {
+        best = rootEl;
+        bestScore = window.innerWidth * window.innerHeight + Math.min(rootEl.scrollHeight, 12000);
+      }
+      document.querySelectorAll("div, main, section").forEach((el) => {
+        if (!isEligibleScroller(el)) return;
+        const r = el.getBoundingClientRect();
+        const score = r.width * r.height + Math.min(el.scrollHeight, 20000) + (el.scrollTop > 0 ? 500000 : 0);
+        if (score > bestScore) {
+          bestScore = score;
+          best = el;
+        }
+      });
+      return best;
+    };
+
+    const extractAnchor = (el, containerTop) => {
+      if (!el || !el.getBoundingClientRect) return null;
+      const r = el.getBoundingClientRect();
+      if (r.width < 80 || r.height < 36 || r.height > 900) return null;
+      let href = "";
+      if (el.tagName === "A" && el.getAttribute("href")) {
+        href = el.getAttribute("href");
+      } else {
+        const a = el.querySelector && el.querySelector("a[href]");
+        if (a) href = a.getAttribute("href") || "";
+      }
+      if (href === "#" || href.startsWith("javascript:")) href = "";
+      const dataId = el.getAttribute("data-id") || el.getAttribute("data-item-id") || el.getAttribute("data-post-id") || "";
+      let media = "";
+      const img = el.tagName === "IMG" ? el : (el.querySelector && el.querySelector("img[src]"));
+      if (img && img.getAttribute("src")) {
+        media = img.getAttribute("src").split("?")[0].slice(-64);
+      }
+      const text = (el.textContent || "").replace(/\s+/g, " ").trim().slice(0, 56);
+      if (!href && !dataId && !media && text.length < 4) return null;
+      return {
+        href,
+        dataId,
+        media,
+        text: text.length >= 4 ? text : "",
+        offset: Math.round(r.top - containerTop),
+      };
+    };
+
+    const collectVisibleAnchors = (scroller, preferredEl) => {
+      const scope = isRootScroller(scroller) ? document.body : scroller;
+      if (!scope) return [];
+      const cTop = isRootScroller(scroller) ? 0 : scroller.getBoundingClientRect().top;
+      const cBottom = isRootScroller(scroller) ? window.innerHeight : scroller.getBoundingClientRect().bottom;
+      const out = [];
+      const seenKey = new Set();
+      const pushCandidate = (node) => {
+        if (!node || out.length >= 3) return;
+        const a = extractAnchor(node, cTop);
+        if (!a) return;
+        const sig = a.href || a.dataId || a.media || a.text;
+        if (!sig || seenKey.has(sig)) return;
+        seenKey.add(sig);
+        out.push(a);
+      };
+
+      if (preferredEl && scope.contains(preferredEl)) {
+        let cur = preferredEl;
+        for (let i = 0; i < 6 && cur && cur !== scope; i++) {
+          const r = cur.getBoundingClientRect();
+          if (r.height >= 48 && r.height <= 750 && r.width >= 100) {
+            pushCandidate(cur);
+            if (out.length) break;
+          }
+          cur = cur.parentElement;
+        }
+      }
+
+      const items = scope.querySelectorAll("a[href], article, [data-id], [data-item-id], [data-post-id], li");
+      for (const el of items) {
+        if (out.length >= 3) break;
+        const r = el.getBoundingClientRect();
+        if (r.bottom > cTop + 20 && r.top < cBottom - 20) pushCandidate(el);
+      }
+      if (!out.length) {
+        const cards = scope.querySelectorAll("div");
+        for (const el of cards) {
+          if (out.length >= 3) break;
+          const r = el.getBoundingClientRect();
+          if (r.bottom > cTop + 20 && r.top < cBottom - 20 && r.height >= 70 && r.height <= 650 && r.width >= 120) {
+            pushCandidate(el);
+          }
+        }
+      }
+      return out;
+    };
+
+    const findMatchingAnchorEl = (scroller, anchors) => {
+      const scope = isRootScroller(scroller) ? document.body : scroller;
+      if (!scope || !anchors || !anchors.length) return null;
+      for (const a of anchors) {
+        if (a.href) {
+          const els = scope.querySelectorAll("a[href]");
+          for (const el of els) {
+            if (el.getAttribute("href") === a.href) {
+              return { el, anchor: a, by: "href" };
+            }
+          }
+        }
+        if (a.dataId) {
+          const found = scope.querySelector(`[data-id="${CSS.escape(a.dataId)}"], [data-item-id="${CSS.escape(a.dataId)}"], [data-post-id="${CSS.escape(a.dataId)}"]`);
+          if (found) return { el: found, anchor: a, by: "dataId" };
+        }
+        if (a.media) {
+          const imgs = scope.querySelectorAll("img[src]");
+          for (const img of imgs) {
+            if ((img.getAttribute("src") || "").split("?")[0].endsWith(a.media)) {
+              return { el: img, anchor: a, by: "media" };
+            }
+          }
+        }
+        if (a.text) {
+          const nodes = scope.querySelectorAll("a, article, li, div");
+          for (const n of nodes) {
+            const r = n.getBoundingClientRect();
+            if (r.height >= 40 && r.height <= 750 && r.width >= 100) {
+              const t = (n.textContent || "").replace(/\s+/g, " ").trim().slice(0, 56);
+              if (t === a.text) return { el: n, anchor: a, by: "text" };
+            }
+          }
+        }
+      }
+      return null;
+    };
+
+    const liveSnapshots = Object.create(null);
+    let lastTapEl = null;
+    let lastTapTime = 0;
+    let currentRoute = routeKeyOf();
+    let activeRestoreCancel = null;
+
+    const captureSnapshotForRoute = (route, scroller, tapEl) => {
+      const targetScroller = scroller || findBestScroller();
+      if (!targetScroller) return;
+      const m = getMetrics(targetScroller);
+      if (m.top <= 20) return;
+      const anchors = collectVisibleAnchors(targetScroller, tapEl);
+      liveSnapshots[route] = {
+        top: Math.round(m.top),
+        max: Math.round(m.max),
+        anchors,
+        ts: Date.now(),
+      };
+    };
+
+    const persistRouteSnapshot = (route) => {
+      const snap = liveSnapshots[route];
+      if (!snap || snap.top <= 20) return;
+      try {
+        sessionStorage.setItem(ROUTE_KEY_PREFIX + route, JSON.stringify(snap));
+        const a0 = snap.anchors && snap.anchors[0];
+        const aSig = a0 ? (a0.href || a0.dataId || a0.media || a0.text || "").slice(0, 32) : "none";
+        diagLog("feedSave route=" + route + " top=" + snap.top + " max=" + snap.max + " anchor=" + aSig);
+      } catch (e) {}
+    };
+
+    const readRouteSnapshot = (route) => {
+      try {
+        const raw = sessionStorage.getItem(ROUTE_KEY_PREFIX + route);
+        if (!raw) return null;
+        const parsed = JSON.parse(raw);
+        if (!parsed || !(parsed.top > 20)) return null;
+        return parsed;
+      } catch (e) {
+        return null;
+      }
+    };
+
+    const startFeedRestore = (route, saved) => {
+      if (activeRestoreCancel) { activeRestoreCancel("superseded"); activeRestoreCancel = null; }
+      let cancelled = false;
+      let stableTicks = 0;
+      let lastMethod = "none";
+
+      const cancel = (reason) => {
+        if (cancelled) return;
+        cancelled = true;
+        clearInterval(timer);
+        obs.disconnect();
+        window.removeEventListener("touchstart", onUserScroll);
+        window.removeEventListener("wheel", onUserScroll);
+        if (reason) diagLog("feedRestore stop route=" + route + " reason=" + reason);
+      };
+      activeRestoreCancel = cancel;
+
+      const onUserScroll = () => cancel("userInput");
+      window.addEventListener("touchstart", onUserScroll, { passive: true, once: true });
+      window.addEventListener("wheel", onUserScroll, { passive: true, once: true });
+
+      const step = () => {
+        if (cancelled) return;
+        if (routeKeyOf() !== route) { cancel("routeChanged"); return; }
+        const scroller = findBestScroller();
+        if (!scroller) return;
+        const m = getMetrics(scroller);
+        const cTop = isRootScroller(scroller) ? 0 : scroller.getBoundingClientRect().top;
+
+        const hit = findMatchingAnchorEl(scroller, saved.anchors);
+        if (hit) {
+          const elTop = hit.el.getBoundingClientRect().top;
+          const desiredTop = Math.max(0, getScrollTop(scroller) + (elTop - cTop - hit.anchor.offset));
+          if (Math.abs(getScrollTop(scroller) - desiredTop) > 8) {
+            setScrollTop(scroller, desiredTop);
+            stableTicks = 0;
+          } else {
+            stableTicks += 1;
+          }
+          lastMethod = "anchor:" + hit.by;
+          if (stableTicks >= 2) {
+            activeScroller = scroller;
+            diagLog("feedRestore ok route=" + route + " method=" + lastMethod + " top=" + Math.round(getScrollTop(scroller)));
+            cancel(null);
+          }
+          return;
+        }
+
+        if (m.max >= saved.top - 24) {
+          if (Math.abs(getScrollTop(scroller) - saved.top) > 12) {
+            setScrollTop(scroller, saved.top);
+            stableTicks = 0;
+          } else {
+            stableTicks += 1;
+          }
+          lastMethod = "top";
+          if (stableTicks >= 3) {
+            activeScroller = scroller;
+            diagLog("feedRestore ok route=" + route + " method=top top=" + Math.round(getScrollTop(scroller)) + " max=" + m.max);
+            cancel(null);
+          }
+        } else if (m.max > 40 && getScrollTop(scroller) < m.max - 10) {
+          // Scroll down to encourage virtualized/infinite list growth.
+          setScrollTop(scroller, m.max);
+          lastMethod = "grow";
+        }
+      };
+
+      const obs = new MutationObserver(() => {
+        if (!cancelled) step();
+      });
+      if (document.body) {
+        obs.observe(document.body, { childList: true, subtree: true });
+      }
+      let ticks = 0;
+      const timer = setInterval(() => {
+        ticks += 1;
+        step();
+        if (ticks >= 32 && !cancelled) {
+          const scroller = findBestScroller();
+          const m = scroller ? getMetrics(scroller) : { top: 0, max: 0 };
+          diagLog("feedRestore timeout route=" + route + " targetTop=" + saved.top + " actualTop=" + Math.round(m.top) + " max=" + Math.round(m.max) + " last=" + lastMethod);
+          cancel(null);
+        }
+      }, 250);
+      step();
+    };
+
+    let lastScrollCaptureAt = 0;
     document.addEventListener("scroll", (ev) => {
-      const el = ev.target;
-      if (el && el.scrollTop > 0 && el !== document) {
-        try { sessionStorage.setItem(key + "-el", String(el.scrollTop)); sessionStorage.setItem("muse-scroll-global", String(el.scrollTop)); } catch (e) {}
+      const target = ev.target === document ? (document.scrollingElement || document.documentElement) : ev.target;
+      if (!isEligibleScroller(target)) return;
+      activeScroller = target;
+      const now = Date.now();
+      if (now - lastScrollCaptureAt >= 150) {
+        lastScrollCaptureAt = now;
+        const route = routeKeyOf();
+        captureSnapshotForRoute(route, target, Date.now() - lastTapTime < 1500 ? lastTapEl : null);
       }
     }, true);
-    try {
-      const savedEl = Number(sessionStorage.getItem(key + "-el") || sessionStorage.getItem("muse-scroll-global") || 0);
-      if (savedEl > 0) {
-        let n = 0;
-        const restoreEl = setInterval(() => {
-          n += 1;
-          document.querySelectorAll("div").forEach((d) => {
-            if (d.scrollHeight > d.clientHeight + 200 && d.clientHeight > 300) {
-              d.scrollTop = savedEl;
-            }
-          });
-          if (n > 33) clearInterval(restoreEl);
-        }, 300);
+
+    const recordPreClick = (ev) => {
+      lastTapEl = ev.target;
+      lastTapTime = Date.now();
+      const route = routeKeyOf();
+      captureSnapshotForRoute(route, activeScroller || findBestScroller(), lastTapEl);
+    };
+    document.addEventListener("pointerdown", recordPreClick, true);
+    document.addEventListener("click", recordPreClick, true);
+
+    const checkRouteTransition = () => {
+      const next = routeKeyOf();
+      if (next === currentRoute) return;
+      const prev = currentRoute;
+      currentRoute = next;
+      if (activeRestoreCancel) { activeRestoreCancel(null); activeRestoreCancel = null; }
+      persistRouteSnapshot(prev);
+      activeScroller = null;
+      const saved = readRouteSnapshot(next);
+      if (saved) {
+        startFeedRestore(next, saved);
       }
-    } catch (e) {}
+    };
+
+    setInterval(checkRouteTransition, 200);
+    window.addEventListener("popstate", () => setTimeout(checkRouteTransition, 50));
+    window.addEventListener("beforeunload", () => persistRouteSnapshot(currentRoute));
+    window.addEventListener("pagehide", () => persistRouteSnapshot(currentRoute));
+
+    // Also handle cold reload of a route with saved scroll snapshot.
+    const initialSaved = readRouteSnapshot(currentRoute);
+    if (initialSaved) {
+      const bootRestore = () => startFeedRestore(currentRoute, initialSaved);
+      if (document.readyState === "loading") {
+        document.addEventListener("DOMContentLoaded", bootRestore);
+      } else {
+        bootRestore();
+      }
+    }
   }
 
   const start = () => {
