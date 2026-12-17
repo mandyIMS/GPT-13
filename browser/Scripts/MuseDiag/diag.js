@@ -305,8 +305,8 @@
       (b.textContent || "").replace(/\s+/g, " ").trim().slice(0, 40),
     ].join(" ").trim();
 
-    const EXCLUDED_BTN_RE = /更多|选项|選項|menu|more|设置|設定|setting|关闭|關閉|close|搜索|搜尋|search|返回|back|分享|share|头像|頭像|profile|login|登录|登入|新建|new chat/i;
-    const VOICE_BTN_RE = /語音|语音|通話|通话|電話|电话|連麥|连麦|語聊|语聊|voice|call|phone|speak|talk/i;
+    const EXCLUDED_BTN_RE = /更多|选项|選項|menu|more|设置|設定|setting|关闭|關閉|close|搜索|搜尋|search|返回|back|分享|share|头像|頭像|profile|login|登录|登入|新建|new chat|语音输入|語音輸入|输入|輸入|录音|錄音|dictate|消息|message/i;
+    const CALL_BTN_RE = /通話|通话|電話|电话|連麥|连麦|語聊|语聊|語音通話|语音通话|視頻通話|視訊通話|\bcall\b|\bphone\b|voice[\s_-]?call|audio[\s_-]?call/i;
 
     const findVoiceButton = (allowPositionalFallback) => {
       const nodes = Array.from(document.querySelectorAll("button, [role=button], a[href]"));
@@ -319,14 +319,17 @@
         return st.visibility !== "hidden" && st.display !== "none";
       });
 
-      const labeled = visible.find((b) => {
+      const candidates = visible.filter((b) => {
         const r = b.getBoundingClientRect();
         if (r.width > 240 && r.height > 110) return false;
         const label = buttonLabelOf(b);
-        if (EXCLUDED_BTN_RE.test(label) && !VOICE_BTN_RE.test(label)) return false;
-        return VOICE_BTN_RE.test(label);
+        if (EXCLUDED_BTN_RE.test(label)) return false;
+        return CALL_BTN_RE.test(label);
       });
-      if (labeled) return { el: labeled, how: "label", visible };
+      if (candidates.length) {
+        candidates.sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top);
+        return { el: candidates[0], how: "label", visible };
+      }
 
       if (allowPositionalFallback) {
         const topBtns = visible.filter((b) => {
