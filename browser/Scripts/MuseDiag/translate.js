@@ -36,18 +36,35 @@
     "background:#2f6fed", "color:#fff", "font-size:18px",
     "box-shadow:0 2px 8px rgba(0,0,0,.35)", "opacity:.92",
   ].join(";");
+  const isVoiceCallActive = () =>
+    document.documentElement.dataset.museVoiceActive === "1" ||
+    !!document.querySelector(".muse-voice-bar") ||
+    Array.from(document.querySelectorAll("video")).some((v) => !!v.srcObject);
+
   const inTextChat = () => {
     if (!/(^|\.)muse\.ai$/.test(location.hostname)) return false;
-    return !!document.querySelector(
-      'textarea[placeholder*="消息"], textarea[placeholder*="Message"], input[placeholder*="消息"]');
+    if (location.pathname === "/" || /^\/chat/i.test(location.pathname)) return true;
+    const inputs = document.querySelectorAll("textarea, input, [contenteditable='true']");
+    for (const el of inputs) {
+      const hint = [
+        el.getAttribute("placeholder") || "",
+        el.getAttribute("aria-label") || "",
+        el.getAttribute("data-placeholder") || "",
+      ].join(" ");
+      if (/消息|訊息|傳送|发送|發送|Message|Ask|Chat/i.test(hint)) return true;
+    }
+    return false;
   };
+
+  const shouldHideTranslateBtn = () => isVoiceCallActive() || inTextChat();
+
   const mount = () => {
     if (document.body && !document.body.contains(btn)) document.body.appendChild(btn);
-    btn.style.display = inTextChat() ? "none" : "";
+    btn.style.display = shouldHideTranslateBtn() ? "none" : "";
   };
   mount();
   document.addEventListener("DOMContentLoaded", mount);
-  setInterval(mount, 1500);
+  setInterval(mount, 500);
 
   function collectNodes() {
     const nodes = [];
@@ -142,19 +159,21 @@
     }
     enable();
   });
-  // If translation was on, keep translating new pages/content automatically.
+  // If translation was on, keep translating new pages/content automatically (except chat/calls).
   store.get().then((autoOn) => {
     if (!autoOn) return;
-    const start = () => setTimeout(enable, 600);
+    const start = () => setTimeout(() => {
+      if (!shouldHideTranslateBtn()) enable();
+    }, 600);
     if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start);
     else start();
   });
   let pending = null;
   new MutationObserver(() => {
-    if (!translated || busy) return;
+    if (!translated || busy || shouldHideTranslateBtn()) return;
     clearTimeout(pending);
     pending = setTimeout(async () => {
-      if (busy) return;
+      if (busy || shouldHideTranslateBtn()) return;
       busy = true;
       try { await doTranslate(); } catch (_) {}
       busy = false;

@@ -141,6 +141,11 @@
     }, 700);
 
     function setTranslateVisible(v) {
+      if (v) {
+        delete document.documentElement.dataset.museVoiceActive;
+      } else {
+        document.documentElement.dataset.museVoiceActive = "1";
+      }
       const b = document.getElementById("muse-translate-btn");
       if (b) b.style.display = v ? "" : "none";
     }
@@ -356,27 +361,13 @@
       window.__museVoiceWatching = true;
       diagLog("voiceWatch start route=" + location.pathname + location.search);
 
-      const dbg = document.createElement("div");
-      dbg.style.cssText = "position:fixed;left:8px;right:8px;bottom:120px;z-index:2147483002;background:rgba(0,0,0,.82);color:#fff;font-size:13px;padding:8px 12px;border-radius:10px;text-align:center;pointer-events:none;";
-      dbg.textContent = "語音捷徑：已收到，找電話圖示中";
-      const mountDbg = () => {
-        if (document.body && !document.body.contains(dbg)) document.body.appendChild(dbg);
-      };
-      mountDbg();
-      document.addEventListener("DOMContentLoaded", mountDbg);
-      window.__museVoiceDbg = dbg;
-
       let tries = 0;
-      const finish = (text, clearIntent) => {
+      const finish = (clearIntent) => {
         clearInterval(tapPhone);
         window.__museVoiceWatching = false;
         if (clearIntent) {
           try { localStorage.removeItem(VOICE_INTENT_KEY); } catch (e) {}
           stripVoiceQueryIfNeeded();
-        }
-        if (window.__museVoiceDbg) {
-          window.__museVoiceDbg.textContent = text;
-          setTimeout(() => dbg.remove(), 4000);
         }
       };
 
@@ -386,7 +377,7 @@
           Array.from(document.querySelectorAll("video")).some((v) => !!v.srcObject);
         if (alreadyInCall) {
           diagLog("voiceAlreadyActive");
-          finish("語音捷徑：通話已啟動", true);
+          finish(true);
           return;
         }
 
@@ -403,14 +394,14 @@
             });
             res.el.click();
           } catch (e) {}
-          finish("語音捷徑：已點擊通話圖示", true);
+          finish(true);
           return;
         }
 
         if (tries >= 45) {
           const sample = res.visible.slice(0, 12).map(describeEl).join(" | ");
           diagLog("voiceTimeout route=" + location.pathname + " btns=" + (sample || "none"));
-          finish("語音捷徑：逾時未找到通話按鈕", true);
+          finish(true);
         }
       }, 400);
     };

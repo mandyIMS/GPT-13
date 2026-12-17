@@ -78,6 +78,21 @@ final class GPTBrowserViewController: UIViewController {
     /// The main tab's URL before a login popup was shown, restored when
     /// the popup goes away so the tab keeps tracking the page it was on.
     private var mainSessionURLBeforePopup: URL?
+    private var canGoBack = false
+    private var canGoForward = false
+
+    private lazy var backSwipeGesture = UIScreenEdgePanGestureRecognizer(
+        target: self,
+        action: #selector(handleBackEdgeSwipe(_:))
+    )
+    private lazy var forwardSwipeGesture = UIScreenEdgePanGestureRecognizer(
+        target: self,
+        action: #selector(handleForwardEdgeSwipe(_:))
+    )
+    private let edgeSwipeIndicator = UIView()
+    private let edgeSwipeIconView = UIImageView()
+    private var edgeSwipeLeadingConstraint: NSLayoutConstraint?
+    private var edgeSwipeTrailingConstraint: NSLayoutConstraint?
 
     private lazy var backItem = UIBarButtonItem(
         image: UIImage(systemName: "chevron.backward"),
@@ -99,6 +114,7 @@ final class GPTBrowserViewController: UIViewController {
         view.backgroundColor = .systemBackground
         configureLayout()
         configureToolbar()
+        configureEdgeSwipeNavigation()
         configureSession()
         observeKeyboard()
         NotificationCenter.default.addObserver(
@@ -332,6 +348,108 @@ final class GPTBrowserViewController: UIViewController {
 
     @objc private func goBack() {
         (displayedPopupSession ?? session).goBack()
+    }
+
+    @objc private func goForward() {
+        (displayedPopupSession ?? session).goForward()
+    }
+
+    private func configureEdgeSwipeNavigation() {
+        backSwipeGesture.edges = .left
+        backSwipeGesture.delegate = self
+        geckoView.addGestureRecognizer(backSwipeGesture)
+
+        forwardSwipeGesture.edges = .right
+        forwardSwipeGesture.delegate = self
+        geckoView.addGestureRecognizer(forwardSwipeGesture)
+
+        edgeSwipeIndicator.translatesAutoresizingMaskIntoConstraints = false
+        edgeSwipeIndicator.backgroundColor = UIColor.secondarySystemBackground.withAlphaComponent(0.92)
+        edgeSwipeIndicator.layer.cornerRadius = 20
+        edgeSwipeIndicator.layer.shadowColor = UIColor.black.cgColor
+        edgeSwipeIndicator.layer.shadowOpacity = 0.22
+        edgeSwipeIndicator.layer.shadowRadius = 6
+        edgeSwipeIndicator.layer.shadowOffset = CGSize(width: 0, height: 2)
+        edgeSwipeIndicator.alpha = 0
+        edgeSwipeIndicator.isUserInteractionEnabled = false
+
+        edgeSwipeIconView.translatesAutoresizingMaskIntoConstraints = false
+        edgeSwipeIconView.contentMode = .scaleAspectFit
+        edgeSwipeIconView.tintColor = .label
+        edgeSwipeIndicator.addSubview(edgeSwipeIconView)
+        view.addSubview(edgeSwipeIndicator)
+
+        let leading = edgeSwipeIndicator.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: -44)
+        let trailing = edgeSwipeIndicator.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: 44)
+        edgeSwipeLeadingConstraint = leading
+        edgeSwipeTrailingConstraint = trailing
+
+        NSLayoutConstraint.activate([
+            edgeSwipeIndicator.centerYAnchor.constraint(equalTo: geckoView.centerYAnchor),
+            edgeSwipeIndicator.widthAnchor.constraint(equalToConstant: 40),
+            edgeSwipeIndicator.heightAnchor.constraint(equalToConstant: 40),
+            edgeSwipeIconView.centerXAnchor.constraint(equalTo: edgeSwipeIndicator.centerXAnchor),
+            edgeSwipeIconView.centerYAnchor.constraint(equalTo: edgeSwipeIndicator.centerYAnchor),
+            edgeSwipeIconView.widthAnchor.constraint(equalToConstant: 20),
+            edgeSwipeIconView.heightAnchor.constraint(equalToConstant: 20),
+        ])
+    }
+
+    @objc private func handleBackEdgeSwipe(_ gesture: UIScreenEdgePanGestureRecognizer) {
+        handleEdgeSwipe(gesture, isBack: true)
+    }
+
+    @objc private func handleForwardEdgeSwipe(_ gesture: UIScreenEdgePanGestureRecognizer) {
+        handleEdgeSwipe(gesture, isBack: false)
+    }
+
+    private func handleEdgeSwipe(_ gesture: UIScreenEdgePanGestureRecognizer, isBack: Bool) {
+        let tx = gesture.translation(in: view).x
+        let vx = gesture.velocity(in: view).x
+        let progressDistance = isBack ? max(0, tx) : max(0, -tx)
+        let committed = progressDistance >= 56 || (isBack ? vx > 400 : vx < -400)
+
+        switch gesture.state {
+        case .began:
+            edgeSwipeIconView.image = UIImage(systemName: isBack ? "chevron.backward" : "chevron.forward")
+            edgeSwipeLeadingConstraint?.isActive = isBack
+            edgeSwipeTrailingConstraint?.isActive = !isBack
+            edgeSwipeIndicator.alpha = 0.25
+        case .changed:
+            let offset = min(progressDistance * 0.45, 48)
+            if isBack {
+                edgeSwipeLeadingConstraint?.constant = -36 + offset
+            } else {
+                edgeSwipeTrailingConstraint?.constant = 36 - offset
+            }
+            edgeSwipeIndicator.alpha = min(1, 0.25 + progressDistance / 64)
+            edgeSwipeIndicator.backgroundColor = committed
+                ? UIColor.systemBlue.withAlphaComponent(0.92)
+                : UIColor.secondarySystemBackground.withAlphaComponent(0.92)
+            edgeSwipeIconView.tintColor = committed ? .white : .label
+            view.layoutIfNeeded()
+        case .ended:
+            if committed {
+                if isBack { goBack() } else { goForward() }
+            }
+            hideEdgeSwipeIndicator(isBack: isBack)
+        case .cancelled, .failed:
+            hideEdgeSwipeIndicator(isBack: isBack)
+        default:
+            break
+        }
+    }
+
+    private func hideEdgeSwipeIndicator(isBack: Bool) {
+        UIView.animate(withDuration: 0.18) {
+            if isBack {
+                self.edgeSwipeLeadingConstraint?.constant = -44
+            } else {
+                self.edgeSwipeTrailingConstraint?.constant = 44
+            }
+            self.edgeSwipeIndicator.alpha = 0
+            self.view.layoutIfNeeded()
+        }
     }
 
     @objc private func reloadPage() {
@@ -638,7 +756,13 @@ extension GPTBrowserViewController: NavigationDelegate {
 
     func onCanGoBack(session: GeckoSession, canGoBack: Bool) {
         guard session === self.session || isDisplayedPopup(session) else { return }
+        self.canGoBack = canGoBack
         backItem.isEnabled = canGoBack
+    }
+
+    func onCanGoForward(session: GeckoSession, canGoForward: Bool) {
+        guard session === self.session || isDisplayedPopup(session) else { return }
+        self.canGoForward = canGoForward
     }
 
     func onLoadRequest(session: GeckoSession, request: LoadRequest) async -> AllowOrDeny {
@@ -1244,5 +1368,24 @@ extension GPTBrowserViewController: PromptDelegate {
             }
             present(alert, animated: true)
         }
+    }
+}
+
+extension GPTBrowserViewController: UIGestureRecognizerDelegate {
+    func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        if gestureRecognizer === backSwipeGesture {
+            return canGoBack
+        }
+        if gestureRecognizer === forwardSwipeGesture {
+            return canGoForward
+        }
+        return true
+    }
+
+    func gestureRecognizer(
+        _ gestureRecognizer: UIGestureRecognizer,
+        shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer
+    ) -> Bool {
+        return false
     }
 }
