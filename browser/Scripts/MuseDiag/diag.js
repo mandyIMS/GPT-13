@@ -28,7 +28,7 @@
   function setup(video) {
     if (activeSetup) return;
     activeSetup = true;
-    document.querySelectorAll(".muse-voice-bar").forEach((b) => b.remove());
+    document.querySelectorAll(".muse-voice-bar, .muse-voice-overlay").forEach((el) => el.remove());
     setTranslateVisible(false);
     let controls = findControls(video);
     const saved = [];
@@ -47,21 +47,29 @@
     bar.className = "muse-voice-bar";
     bar.style.cssText = [
       "position:fixed", "right:4px", "bottom:320px",
-      "z-index:2147483001", "display:flex", "gap:8px",
+      "z-index:2147483005", "display:flex", "gap:8px",
+      "pointer-events:auto", "touch-action:manipulation",
     ].join(";");
+    const swallowTouch = (ev) => { ev.stopPropagation(); };
+    ["pointerdown", "touchstart", "mousedown"].forEach((t) => {
+      bar.addEventListener(t, swallowTouch, { passive: true });
+    });
     const mkBtn = (label) => {
       const b = document.createElement("button");
+      b.type = "button";
       b.textContent = label;
       b.style.cssText = [
         "padding:10px 14px", "border-radius:999px", "border:none",
         "background:rgba(255,255,255,.72)", "color:#000000", "font-size:15px",
         "box-shadow:0 1px 6px rgba(0,0,0,.25)",
+        "pointer-events:auto", "touch-action:manipulation",
+        "-webkit-tap-highlight-color:transparent",
       ].join(";");
       bar.appendChild(b);
       return b;
     };
     const expandBtn = mkBtn("⤢");
-    expandBtn.style.cssText += ";background:rgba(255,255,255,.32);color:rgba(0,0,0,.45);width:38px;height:38px;padding:0;border-radius:50%;font-size:19px;line-height:38px;text-align:center;";
+    expandBtn.style.cssText += ";background:rgba(255,255,255,.72);color:rgba(0,0,0,.65);width:36px;height:36px;padding:0;border-radius:50%;font-size:18px;line-height:36px;text-align:center;";
     const captionBtn = mkBtn("字幕關");
     captionBtn.style.display = "none";
     document.body.appendChild(bar);
@@ -69,23 +77,26 @@
     const placeBar = () => {
       if (overlay) return;
       if (!document.body.contains(video)) { bar.style.display = "none"; return; }
-      bar.style.display = "flex";
-      const c = controls ? controls.getBoundingClientRect() : null;
       const r = video.getBoundingClientRect();
-      if (c && c.width > 40) {
+      if (r.width > 60 && r.height > 60) {
+        bar.style.display = "flex";
         bar.style.right = "auto";
-        bar.style.left = Math.min(window.innerWidth - 46, c.right + 6) + "px";
         bar.style.bottom = "auto";
-        bar.style.top = Math.max(4, c.top + (c.height - 38) / 2) + "px";
-      } else if (r.width > 40) {
-        bar.style.left = "auto";
-        bar.style.right = Math.max(4, window.innerWidth - r.right + 6) + "px";
-        bar.style.bottom = "auto";
-        bar.style.top = Math.max(4, r.top + 6) + "px";
+        bar.style.left = Math.max(4, Math.min(window.innerWidth - 42, r.right - 44)) + "px";
+        bar.style.top = Math.max(4, r.top + 8) + "px";
+      } else {
+        const c = controls ? controls.getBoundingClientRect() : null;
+        if (c && c.width > 40) {
+          bar.style.display = "flex";
+          bar.style.right = "auto";
+          bar.style.left = Math.min(window.innerWidth - 46, c.right + 6) + "px";
+          bar.style.bottom = "auto";
+          bar.style.top = Math.max(4, c.top + (c.height - 38) / 2) + "px";
+        }
       }
     };
     placeBar();
-    const placeTimer = setInterval(placeBar, 500);
+    const placeTimer = setInterval(placeBar, 200);
 
     // Our own caption line inside the fullscreen overlay.
     const captionBox = document.createElement("div");
@@ -94,7 +105,7 @@
       "z-index:2", "background:rgba(0,0,0,.55)", "color:#fff",
       "font-size:19px", "line-height:1.5", "padding:10px 14px",
       "border-radius:14px", "text-align:center", "display:none",
-      "max-height:32vh", "overflow-y:auto",
+      "max-height:32vh", "overflow-y:auto", "pointer-events:none",
     ].join(";");
 
     let captionOn = true;
@@ -151,7 +162,10 @@
     }
 
     function expand() {
+      if (overlay) return;
+      document.querySelectorAll(".muse-voice-overlay").forEach((o) => o.remove());
       overlay = document.createElement("div");
+      overlay.className = "muse-voice-overlay";
       overlay.style.cssText = [
         "position:fixed", "inset:0", "width:100vw", "height:100dvh",
         "z-index:2147483000", "background:#fff", "overflow:hidden",
@@ -185,42 +199,76 @@
       expandBtn.style.fontSize = "15px";
       expandBtn.style.lineHeight = "normal";
       captionBtn.style.display = "";
+      bar.style.position = "absolute";
+      bar.style.zIndex = "20";
       bar.style.left = "auto";
-      bar.style.right = "2px";
+      bar.style.right = "8px";
       bar.style.top = "auto";
       bar.style.bottom = "36px";
+      overlay.appendChild(bar);
       setTranslateVisible(false);
     }
 
     function shrink() {
-      saved.forEach(({ node, parent, next, style }) => {
-        if (!parent) return;
-        if (next && next.parentNode === parent) parent.insertBefore(node, next);
-        else parent.appendChild(node);
-        node.setAttribute("style", style);
-      });
+      try {
+        saved.forEach(({ node, parent, next, style }) => {
+          if (!parent || !document.body.contains(parent)) return;
+          if (next && next.parentNode === parent) parent.insertBefore(node, next);
+          else parent.appendChild(node);
+          node.setAttribute("style", style);
+        });
+      } catch (e) {}
       try { if (video.paused) video.play().catch(() => {}); } catch (e) {}
+      document.body.appendChild(bar);
+      bar.style.position = "fixed";
+      bar.style.zIndex = "2147483005";
       if (overlay) overlay.remove();
       overlay = null;
       expandBtn.textContent = "⤢";
-      expandBtn.style.background = "rgba(255,255,255,.32)";
-      expandBtn.style.color = "rgba(0,0,0,.45)";
-      expandBtn.style.width = "38px";
-      expandBtn.style.height = "38px";
+      expandBtn.style.background = "rgba(255,255,255,.72)";
+      expandBtn.style.color = "rgba(0,0,0,.65)";
+      expandBtn.style.width = "36px";
+      expandBtn.style.height = "36px";
       expandBtn.style.padding = "0";
       expandBtn.style.borderRadius = "50%";
-      expandBtn.style.fontSize = "19px";
-      expandBtn.style.lineHeight = "38px";
+      expandBtn.style.fontSize = "18px";
+      expandBtn.style.lineHeight = "36px";
       captionBtn.style.display = "none";
       placeBar();
     }
 
     let userInteracted = false;
-    expandBtn.addEventListener("click", () => {
+    const bindAction = (btnEl, fn) => {
+      let lastTap = 0;
+      const fire = (ev) => {
+        if (ev) {
+          ev.stopPropagation();
+          if (ev.cancelable) ev.preventDefault();
+        }
+        const now = Date.now();
+        if (now - lastTap < 350) return;
+        lastTap = now;
+        fn();
+      };
+      btnEl.addEventListener("touchend", (ev) => {
+        const t = ev.changedTouches && ev.changedTouches[0];
+        if (t) {
+          const r = btnEl.getBoundingClientRect();
+          if (t.clientX < r.left - 18 || t.clientX > r.right + 18 ||
+              t.clientY < r.top - 18 || t.clientY > r.bottom + 18) {
+            return;
+          }
+        }
+        fire(ev);
+      }, { passive: false });
+      btnEl.addEventListener("click", fire);
+    };
+
+    bindAction(expandBtn, () => {
       userInteracted = true;
       if (overlay) shrink(); else expand();
     });
-    captionBtn.addEventListener("click", () => {
+    bindAction(captionBtn, () => {
       captionOn = !captionOn;
       captionBtn.textContent = captionOn ? "字幕關" : "字幕開";
       captionBox.style.display =
@@ -233,11 +281,10 @@
     try { shortcutTs = Number(sessionStorage.getItem("muse-shortcut-fs") || 0); } catch (e) {}
     if (shortcutTs && Date.now() - shortcutTs < 45000) {
       let waitTries = 0;
-      autoExpandTimer = setInterval(() => {
+      const tryAutoExpand = () => {
         waitTries += 1;
         if (userInteracted || overlay || !document.body.contains(video)) {
-          clearInterval(autoExpandTimer);
-          autoExpandTimer = null;
+          if (autoExpandTimer) { clearInterval(autoExpandTimer); autoExpandTimer = null; }
           return;
         }
         if (!controls) {
@@ -246,24 +293,23 @@
         }
         const streamReady = !!video.srcObject && video.videoWidth > 0 && video.readyState >= 2;
         if (streamReady && controls) {
-          clearInterval(autoExpandTimer);
-          autoExpandTimer = null;
+          if (autoExpandTimer) { clearInterval(autoExpandTimer); autoExpandTimer = null; }
           try { sessionStorage.removeItem("muse-shortcut-fs"); } catch (e) {}
-          // Wait briefly after WebRTC video paints its first frame so React finishes wiring controls.
           autoExpandDelayTimer = setTimeout(() => {
             autoExpandDelayTimer = null;
             if (!userInteracted && !overlay && document.body.contains(video) && video.srcObject) {
               expand();
             }
-          }, 500);
+          }, 150);
           return;
         }
-        if (waitTries >= 60) {
-          clearInterval(autoExpandTimer);
-          autoExpandTimer = null;
+        if (waitTries >= 120) {
+          if (autoExpandTimer) { clearInterval(autoExpandTimer); autoExpandTimer = null; }
           try { sessionStorage.removeItem("muse-shortcut-fs"); } catch (e) {}
         }
-      }, 200);
+      };
+      autoExpandTimer = setInterval(tryAutoExpand, 100);
+      tryAutoExpand();
     }
 
     let hadStream = !!video.srcObject;
@@ -284,7 +330,7 @@
         clearInterval(captionTimer);
         if (overlay) overlay.remove();
         bar.remove();
-        document.querySelectorAll(".muse-voice-bar").forEach((b) => b.remove());
+        document.querySelectorAll(".muse-voice-bar, .muse-voice-overlay").forEach((el) => el.remove());
         done.delete(video);
         activeSetup = false;
         setTranslateVisible(true);
@@ -418,7 +464,7 @@
         }
       };
 
-      const tapPhone = setInterval(() => {
+      const scanPhone = () => {
         tries += 1;
         const alreadyInCall = !!document.querySelector(".muse-voice-bar") ||
           Array.from(document.querySelectorAll("video")).some((v) => !!v.srcObject);
@@ -428,8 +474,8 @@
           return;
         }
 
-        const res = findVoiceButton(tries >= 12);
-        if (!res.el && tries === 6) {
+        const res = findVoiceButton(tries >= 18);
+        if (!res.el && tries === 8) {
           const sample = res.visible.slice(0, 15).map(describeEl).join(" | ");
           diagLog("voiceScan route=" + location.pathname + " btns=" + (sample || "none"));
         }
@@ -446,12 +492,14 @@
           return;
         }
 
-        if (tries >= 45) {
+        if (tries >= 72) {
           const sample = res.visible.slice(0, 12).map(describeEl).join(" | ");
           diagLog("voiceTimeout route=" + location.pathname + " btns=" + (sample || "none"));
           finish(true);
         }
-      }, 400);
+      };
+      const tapPhone = setInterval(scanPhone, 250);
+      scanPhone();
     };
 
     const checkVoiceIntent = () => {
