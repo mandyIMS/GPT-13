@@ -15,33 +15,6 @@
     }
   };
 
-  let veilTimeout = null;
-  const hideShortcutVeil = () => {
-    if (veilTimeout) { clearTimeout(veilTimeout); veilTimeout = null; }
-    document.querySelectorAll(".muse-shortcut-veil").forEach((el) => el.remove());
-  };
-  const showShortcutVeil = () => {
-    if (document.querySelector(".muse-voice-overlay")) return;
-    if (document.querySelector(".muse-shortcut-veil")) return;
-    const mountVeil = () => {
-      if (!document.body || document.querySelector(".muse-voice-overlay") || document.querySelector(".muse-shortcut-veil")) return;
-      const v = document.createElement("div");
-      v.className = "muse-shortcut-veil";
-      v.style.cssText = [
-        "position:fixed", "inset:0", "width:100vw", "height:100dvh",
-        "z-index:2147482999", "background:#fff", "display:flex",
-        "align-items:center", "justify-content:center",
-        "color:#8e8e93", "font-size:15px", "letter-spacing:0.5px",
-      ].join(";");
-      v.textContent = "語音通話連線中…";
-      document.body.appendChild(v);
-    };
-    if (document.body) mountVeil();
-    else document.addEventListener("DOMContentLoaded", mountVeil, { once: true });
-    if (veilTimeout) clearTimeout(veilTimeout);
-    veilTimeout = setTimeout(hideShortcutVeil, 7000);
-  };
-
   function findControls(video) {
     let el = video.parentElement;
     for (let i = 0; i < 8 && el && el !== document.body; i++) {
@@ -89,28 +62,31 @@
     ["pointerdown", "touchstart", "mousedown"].forEach((t) => {
       bar.addEventListener(t, swallowTouch, { passive: true });
     });
+    const applyFrostedPillStyle = (b) => {
+      b.style.background = "rgba(232,232,237,.52)";
+      b.style.backdropFilter = "blur(10px)";
+      b.style.webkitBackdropFilter = "blur(10px)";
+      b.style.color = "rgba(0,0,0,.72)";
+      b.style.boxShadow = "0 1px 4px rgba(0,0,0,.06)";
+      b.style.border = "0.5px solid rgba(0,0,0,.06)";
+    };
     const mkBtn = (label) => {
       const b = document.createElement("button");
       b.type = "button";
       b.textContent = label;
       b.style.cssText = [
-        "padding:10px 14px", "border-radius:999px", "border:none",
-        "background:rgba(255,255,255,.72)", "color:#000000", "font-size:15px",
-        "box-shadow:0 1px 6px rgba(0,0,0,.25)",
+        "padding:9px 14px", "border-radius:999px",
+        "font-size:15px",
         "pointer-events:auto", "touch-action:manipulation",
         "-webkit-tap-highlight-color:transparent",
       ].join(";");
+      applyFrostedPillStyle(b);
       bar.appendChild(b);
       return b;
     };
     const applySmallExpandStyle = () => {
       expandBtn.textContent = "⤢";
-      expandBtn.style.background = "rgba(245,245,247,.58)";
-      expandBtn.style.backdropFilter = "blur(10px)";
-      expandBtn.style.webkitBackdropFilter = "blur(10px)";
-      expandBtn.style.color = "rgba(0,0,0,.68)";
-      expandBtn.style.boxShadow = "0 1px 4px rgba(0,0,0,.08)";
-      expandBtn.style.border = "0.5px solid rgba(0,0,0,.06)";
+      applyFrostedPillStyle(expandBtn);
       expandBtn.style.width = "34px";
       expandBtn.style.height = "34px";
       expandBtn.style.padding = "0";
@@ -178,7 +154,7 @@
         if (t.length < 2 || t.length > 2500) return;
         const r = d.getBoundingClientRect();
         if (r.width < 60 || r.height < 16 || r.height > 1500) return;
-        if (r.bottom < 0 || r.top > window.innerHeight) return;
+        if (r.top < 90 || r.bottom > window.innerHeight - 85) return;
         if (initialTexts.get(d) === t) return;
         best = t;
       });
@@ -220,8 +196,11 @@
 
     function expand() {
       if (overlay) return;
-      hideShortcutVeil();
       document.querySelectorAll(".muse-voice-overlay").forEach((o) => o.remove());
+      if (!controls) {
+        controls = findControls(video);
+        if (controls) save(controls);
+      }
       overlay = document.createElement("div");
       overlay.className = "muse-voice-overlay";
       overlay.style.cssText = [
@@ -248,15 +227,10 @@
         overlay.appendChild(controls);
       }
       expandBtn.textContent = "縮小";
-      expandBtn.style.background = "rgba(255,255,255,.72)";
-      expandBtn.style.backdropFilter = "";
-      expandBtn.style.webkitBackdropFilter = "";
-      expandBtn.style.border = "none";
-      expandBtn.style.boxShadow = "0 1px 6px rgba(0,0,0,.25)";
-      expandBtn.style.color = "#000000";
+      applyFrostedPillStyle(expandBtn);
       expandBtn.style.width = "auto";
       expandBtn.style.height = "auto";
-      expandBtn.style.padding = "10px 14px";
+      expandBtn.style.padding = "9px 14px";
       expandBtn.style.borderRadius = "999px";
       expandBtn.style.fontSize = "15px";
       expandBtn.style.lineHeight = "normal";
@@ -272,7 +246,6 @@
     }
 
     function shrink() {
-      hideShortcutVeil();
       try {
         saved.forEach(({ node, parent, next, style }) => {
           if (!parent || !document.body.contains(parent)) return;
@@ -352,6 +325,7 @@
     const startAutoExpandWatch = () => {
       if (autoExpandTimer || autoExpandDelayTimer) return;
       let waitTries = 0;
+      let streamSeenAt = 0;
       const tryAutoExpand = () => {
         waitTries += 1;
         if (userInteracted || overlay || !document.body.contains(video)) {
@@ -365,16 +339,18 @@
         if (!shortcutFsPending && consumeSwiftVoiceFullscreen()) {
           shortcutFsPending = true;
         }
-        if (shortcutFsPending && video.srcObject && controls) {
-          if (autoExpandTimer) { clearInterval(autoExpandTimer); autoExpandTimer = null; }
-          try { sessionStorage.removeItem("muse-shortcut-fs"); } catch (e) {}
-          expand();
-          return;
+        if (shortcutFsPending && video.srcObject) {
+          if (!streamSeenAt) streamSeenAt = Date.now();
+          if (controls || Date.now() - streamSeenAt >= 300) {
+            if (autoExpandTimer) { clearInterval(autoExpandTimer); autoExpandTimer = null; }
+            try { sessionStorage.removeItem("muse-shortcut-fs"); } catch (e) {}
+            expand();
+            return;
+          }
         }
-        if (waitTries >= 200) {
+        if (waitTries >= 240) {
           if (autoExpandTimer) { clearInterval(autoExpandTimer); autoExpandTimer = null; }
           try { sessionStorage.removeItem("muse-shortcut-fs"); } catch (e) {}
-          hideShortcutVeil();
         }
       };
       autoExpandTimer = setInterval(tryAutoExpand, 50);
@@ -418,7 +394,6 @@
         if (autoExpandDelayTimer) clearTimeout(autoExpandDelayTimer);
         clearInterval(placeTimer);
         clearInterval(captionTimer);
-        hideShortcutVeil();
         window.removeEventListener("muse-shortcut-expand-now", onShortcutExpandNow);
         ["loadedmetadata", "loadeddata", "canplay"].forEach((evt) => {
           video.removeEventListener(evt, keepPlaying);
@@ -547,7 +522,6 @@
     const startVoiceWatch = () => {
       if (window.__museVoiceWatching) return;
       window.__museVoiceWatching = true;
-      showShortcutVeil();
       diagLog("voiceWatch start route=" + location.pathname + location.search);
 
       let tries = 0;
@@ -572,8 +546,6 @@
           }
           if (fsFlag) {
             window.dispatchEvent(new CustomEvent("muse-shortcut-expand-now"));
-          } else {
-            hideShortcutVeil();
           }
           finish(true);
           return;
@@ -591,7 +563,6 @@
         }
         if (res.el) {
           diagLog("voiceTap via=" + res.how + " el=" + describeEl(res.el));
-          showShortcutVeil();
           try { sessionStorage.setItem("muse-shortcut-fs", String(Date.now())); } catch (e) {}
           try {
             ["pointerdown", "mousedown", "pointerup", "mouseup"].forEach((evt) => {
@@ -606,7 +577,6 @@
         if (tries >= 72) {
           const sample = res.visible.slice(0, 12).map(describeEl).join(" | ");
           diagLog("voiceTimeout route=" + location.pathname + " btns=" + (sample || "none"));
-          hideShortcutVeil();
           finish(true);
         }
       };
