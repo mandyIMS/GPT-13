@@ -32,10 +32,65 @@
     return null;
   }
 
+  const POSTER_KEY = "muse-voice-poster";
+  let posterTimer = null;
+  const hidePosterCurtain = () => {
+    if (posterTimer) { clearTimeout(posterTimer); posterTimer = null; }
+    document.querySelectorAll(".muse-poster-curtain").forEach((el) => el.remove());
+  };
+  const showPosterCurtain = () => {
+    let poster = "";
+    try { poster = localStorage.getItem(POSTER_KEY) || ""; } catch (e) {}
+    if (!poster) return;
+    if (document.querySelector(".muse-voice-overlay") || document.querySelector(".muse-poster-curtain")) return;
+    const mount = () => {
+      if (!document.body || document.querySelector(".muse-voice-overlay") || document.querySelector(".muse-poster-curtain")) return;
+      const c = document.createElement("div");
+      c.className = "muse-poster-curtain";
+      c.style.cssText = [
+        "position:fixed", "inset:0", "width:100vw", "height:100dvh",
+        "z-index:2147482999", "background:#fff", "overflow:hidden",
+      ].join(";");
+      const img = document.createElement("img");
+      img.src = poster;
+      img.style.cssText = "position:absolute;inset:0;width:100%;height:100%;object-fit:cover;";
+      c.appendChild(img);
+      const pill = document.createElement("div");
+      pill.style.cssText = [
+        "position:absolute", "left:50%", "bottom:42px", "transform:translateX(-50%)",
+        "padding:8px 14px", "border-radius:999px",
+        "background:rgba(232,232,237,.65)", "backdrop-filter:blur(10px)",
+        "-webkit-backdrop-filter:blur(10px)", "color:rgba(0,0,0,.72)",
+        "font-size:13px", "display:flex", "align-items:center", "gap:10px",
+      ].join(";");
+      const lbl = document.createElement("span");
+      lbl.textContent = "語音連線中…";
+      const cancelBtn = document.createElement("button");
+      cancelBtn.type = "button";
+      cancelBtn.textContent = "取消";
+      cancelBtn.style.cssText = "border:none;background:rgba(0,0,0,.08);border-radius:999px;padding:3px 10px;font-size:12px;color:#333;";
+      cancelBtn.addEventListener("click", hidePosterCurtain);
+      pill.appendChild(lbl);
+      pill.appendChild(cancelBtn);
+      c.appendChild(pill);
+      document.body.appendChild(c);
+    };
+    if (document.body) mount();
+    else document.addEventListener("DOMContentLoaded", mount, { once: true });
+    if (posterTimer) clearTimeout(posterTimer);
+    posterTimer = setTimeout(hidePosterCurtain, 7000);
+  };
+
   let activeSetup = false;
+  let activeVideo = null;
+  let activeForceCleanup = null;
   function setup(video) {
-    if (activeSetup) return;
+    if (activeSetup) {
+      if (activeVideo && document.body.contains(activeVideo) && activeVideo.srcObject) return;
+      if (activeForceCleanup) activeForceCleanup();
+    }
     activeSetup = true;
+    activeVideo = video;
     document.querySelectorAll(".muse-voice-bar, .muse-voice-overlay").forEach((el) => el.remove());
     setTranslateVisible(false);
     let controls = findControls(video);
@@ -130,11 +185,12 @@
     // Our own caption line inside the fullscreen overlay.
     const captionBox = document.createElement("div");
     captionBox.style.cssText = [
-      "position:absolute", "left:16px", "right:16px", "bottom:110px",
+      "position:absolute", "left:16px", "right:16px", "bottom:106px",
       "z-index:2", "background:rgba(0,0,0,.55)", "color:#fff",
-      "font-size:18px", "line-height:1.45", "padding:10px 14px",
+      "font-size:17px", "line-height:1.45", "padding:12px 14px",
       "border-radius:14px", "text-align:center", "display:none",
-      "max-height:26vh", "overflow-y:auto", "pointer-events:none",
+      "max-height:36vh", "overflow-y:auto", "pointer-events:none",
+      "box-sizing:border-box",
     ].join(";");
 
     let captionOn = true;
@@ -148,13 +204,13 @@
       document.querySelectorAll("div").forEach((d) => {
         if (overlay && overlay.contains(d)) return;
         if (bar.contains(d)) return;
-        if (d.classList && d.classList.contains("muse-shortcut-veil")) return;
+        if (d.classList && (d.classList.contains("muse-shortcut-veil") || d.classList.contains("muse-poster-curtain"))) return;
         if (d.children.length > 4) return;
         const t = (d.textContent || "").trim();
         if (t.length < 2 || t.length > 2500) return;
         const r = d.getBoundingClientRect();
         if (r.width < 60 || r.height < 16 || r.height > 1500) return;
-        if (r.top < 90 || r.bottom > window.innerHeight - 85) return;
+        if (r.top < 90 || r.bottom > window.innerHeight - 60) return;
         if (initialTexts.get(d) === t) return;
         best = t;
       });
@@ -194,8 +250,30 @@
       if (b) b.style.display = v ? "" : "none";
     }
 
+    let posterCaptured = false;
+    const capturePosterIfReady = () => {
+      if (posterCaptured || !video.videoWidth || !video.videoHeight || video.readyState < 2) return;
+      posterCaptured = true;
+      try {
+        const w = 240;
+        const h = Math.max(240, Math.round((video.videoHeight / video.videoWidth) * w));
+        const canvas = document.createElement("canvas");
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext("2d");
+        if (ctx) {
+          ctx.drawImage(video, 0, 0, w, h);
+          const dataUrl = canvas.toDataURL("image/jpeg", 0.72);
+          if (dataUrl && dataUrl.length > 500) {
+            localStorage.setItem(POSTER_KEY, dataUrl);
+          }
+        }
+      } catch (e) {}
+    };
+
     function expand() {
       if (overlay) return;
+      hidePosterCurtain();
       document.querySelectorAll(".muse-voice-overlay").forEach((o) => o.remove());
       if (!controls) {
         controls = findControls(video);
@@ -207,16 +285,27 @@
         "position:fixed", "inset:0", "width:100vw", "height:100dvh",
         "z-index:2147483000", "background:#fff", "overflow:hidden",
       ].join(";");
+      try {
+        const poster = localStorage.getItem(POSTER_KEY) || "";
+        if (poster) {
+          const pImg = document.createElement("img");
+          pImg.src = poster;
+          pImg.style.cssText = "position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:0;pointer-events:none;";
+          overlay.appendChild(pImg);
+        }
+      } catch (e) {}
       document.body.appendChild(overlay);
       video.style.cssText += [
         ";position:absolute!important", "inset:0!important",
         "width:100%!important", "height:100%!important",
         "max-width:none!important", "max-height:none!important",
         "object-fit:cover!important", "transform:none!important",
-        "border-radius:0!important",
+        "border-radius:0!important", "background:transparent!important",
+        "z-index:1!important",
       ].join(";");
       overlay.appendChild(video);
       try { if (video.paused) video.play().catch(() => {}); } catch (e) {}
+      capturePosterIfReady();
       overlay.appendChild(captionBox);
       if (controls) {
         controls.style.cssText += [
@@ -305,6 +394,7 @@
 
     const keepPlaying = () => {
       try { if (video.paused) video.play().catch(() => {}); } catch (e) {}
+      capturePosterIfReady();
     };
     ["loadedmetadata", "loadeddata", "canplay"].forEach((evt) => {
       video.addEventListener(evt, keepPlaying);
@@ -312,14 +402,12 @@
 
     let autoExpandTimer = null;
     let autoExpandDelayTimer = null;
-    let shortcutFsPending = false;
-    try {
-      const shortcutTs = Number(sessionStorage.getItem("muse-shortcut-fs") || 0);
-      if (shortcutTs && Date.now() - shortcutTs < 45000) shortcutFsPending = true;
-    } catch (e) {}
-    if (!shortcutFsPending && consumeSwiftVoiceFullscreen()) {
-      shortcutFsPending = true;
-      try { sessionStorage.setItem("muse-shortcut-fs", String(Date.now())); } catch (e) {}
+    let shortcutFsPending = consumeSwiftVoiceFullscreen();
+    if (!shortcutFsPending) {
+      try {
+        const shortcutTs = Number(sessionStorage.getItem("muse-shortcut-fs") || 0);
+        if (shortcutTs && Date.now() - shortcutTs < 15000) shortcutFsPending = true;
+      } catch (e) {}
     }
 
     const startAutoExpandWatch = () => {
@@ -380,40 +468,44 @@
 
     let hadStream = !!video.srcObject;
     const setupAt = Date.now();
+    const teardown = () => {
+      clearInterval(cleanup);
+      if (autoExpandTimer) clearInterval(autoExpandTimer);
+      if (autoExpandDelayTimer) clearTimeout(autoExpandDelayTimer);
+      clearInterval(placeTimer);
+      clearInterval(captionTimer);
+      window.removeEventListener("muse-shortcut-expand-now", onShortcutExpandNow);
+      ["loadedmetadata", "loadeddata", "canplay"].forEach((evt) => {
+        video.removeEventListener(evt, keepPlaying);
+      });
+      hidePosterCurtain();
+      if (overlay) overlay.remove();
+      bar.remove();
+      document.querySelectorAll(".muse-voice-bar, .muse-voice-overlay").forEach((el) => el.remove());
+      done.delete(video);
+      activeSetup = false;
+      activeVideo = null;
+      activeForceCleanup = null;
+      setTranslateVisible(true);
+    };
+    activeForceCleanup = teardown;
     const cleanup = setInterval(() => {
       if (video.srcObject) hadStream = true;
       const tracks = video.srcObject && video.srcObject.getTracks
         ? video.srcObject.getTracks() : [];
       const ended = !document.body.contains(video) ||
         (hadStream && !video.srcObject) ||
-        (!hadStream && Date.now() - setupAt > 30000) ||
+        (!hadStream && Date.now() - setupAt > 6000) ||
         (tracks.length && tracks.every((t) => t.readyState === "ended"));
-      if (ended) {
-        clearInterval(cleanup);
-        if (autoExpandTimer) clearInterval(autoExpandTimer);
-        if (autoExpandDelayTimer) clearTimeout(autoExpandDelayTimer);
-        clearInterval(placeTimer);
-        clearInterval(captionTimer);
-        window.removeEventListener("muse-shortcut-expand-now", onShortcutExpandNow);
-        ["loadedmetadata", "loadeddata", "canplay"].forEach((evt) => {
-          video.removeEventListener(evt, keepPlaying);
-        });
-        if (overlay) overlay.remove();
-        bar.remove();
-        document.querySelectorAll(".muse-voice-bar, .muse-voice-overlay").forEach((el) => el.remove());
-        done.delete(video);
-        activeSetup = false;
-        setTranslateVisible(true);
-      }
+      if (ended) teardown();
     }, 1000);
   }
 
   function scan() {
     const onFeed = /(^|\.)muse\.ai$/.test(location.hostname) && location.pathname.startsWith("/feed");
+    if (onFeed) return;
     document.querySelectorAll("video").forEach((v) => {
-      if (done.has(v)) return;
-      const r = v.getBoundingClientRect();
-      if (v.srcObject || (!onFeed && r.width > 60 && r.height > 60)) {
+      if (v.srcObject && !done.has(v)) {
         done.add(v);
         setup(v);
       }
@@ -522,6 +614,7 @@
     const startVoiceWatch = () => {
       if (window.__museVoiceWatching) return;
       window.__museVoiceWatching = true;
+      showPosterCurtain();
       diagLog("voiceWatch start route=" + location.pathname + location.search);
 
       let tries = 0;
@@ -546,6 +639,8 @@
           }
           if (fsFlag) {
             window.dispatchEvent(new CustomEvent("muse-shortcut-expand-now"));
+          } else {
+            hidePosterCurtain();
           }
           finish(true);
           return;
@@ -563,7 +658,7 @@
         }
         if (res.el) {
           diagLog("voiceTap via=" + res.how + " el=" + describeEl(res.el));
-          try { sessionStorage.setItem("muse-shortcut-fs", String(Date.now())); } catch (e) {}
+          showPosterCurtain();
           try {
             ["pointerdown", "mousedown", "pointerup", "mouseup"].forEach((evt) => {
               res.el.dispatchEvent(new MouseEvent(evt, { bubbles: true, cancelable: true, view: window }));
@@ -577,6 +672,7 @@
         if (tries >= 72) {
           const sample = res.visible.slice(0, 12).map(describeEl).join(" | ");
           diagLog("voiceTimeout route=" + location.pathname + " btns=" + (sample || "none"));
+          hidePosterCurtain();
           finish(true);
         }
       };
@@ -624,13 +720,12 @@
       if (document.visibilityState === "visible") scheduleWarmChecks();
     });
     window.addEventListener("hashchange", checkVoiceIntent);
-    // Warm-launch focus or async script readiness window (9s after load).
-    let voiceChecks = 0;
-    const voiceBurst = setInterval(() => {
-      voiceChecks += 1;
-      checkVoiceIntent();
-      if (voiceChecks >= 30) clearInterval(voiceBurst);
-    }, 300);
+    // Keep checking cleanly while visible so warm shortcuts work even without focus events.
+    setInterval(() => {
+      if (!document.hidden && !window.__museVoiceWatching) {
+        checkVoiceIntent();
+      }
+    }, 800);
   }
 
   if (isTopFrame && /(^|\.)muse\.ai$/.test(location.hostname)) {
