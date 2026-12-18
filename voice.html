@@ -1,0 +1,384 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Hermes 即時語音試驗版</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin:0; font-family:-apple-system,"PingFang TC","Microsoft JhengHei",sans-serif;
+         background:#eef3fb; color:#1c2733; padding:16px 16px 40px; }
+  h1 { font-size:26px; text-align:center; margin:8px 0 4px; }
+  #status { text-align:center; font-size:20px; font-weight:700; margin:6px 0 2px; }
+  #timer { text-align:center; font-size:18px; color:#5a6b7d; margin-bottom:10px; }
+  #error { display:none; background:#fbe3e8; border-radius:16px; padding:16px;
+           font-size:19px; line-height:1.55; margin:10px 0; }
+  #diag { font-size:13px; color:#6b5a63; word-break:break-all; margin-top:10px; line-height:1.5; }
+  #stage { position:relative; width:min(78vw,340px); aspect-ratio:1; margin:8px auto; }
+  #ring { position:absolute; inset:0; border-radius:50%; background:#cdeee2;
+          transition:transform .08s linear; }
+  #face { position:absolute; inset:9%; border-radius:50%; background:#f3ead9; }
+  .ear { position:absolute; top:2%; width:24%; height:24%; border-radius:50%; background:#e3c8c8; }
+  .ear::after { content:""; position:absolute; inset:28%; border-radius:50%; background:#e79fb2; }
+  #earL { left:8%; } #earR { right:8%; }
+  #hat { position:absolute; top:6%; left:16%; width:68%; height:26%;
+         border-radius:50%; background:#8fd3ea; }
+  .eye { position:absolute; top:46%; width:7%; height:7%; border-radius:50%; background:#2e4a4a; }
+  #eyeL { left:31%; } #eyeR { right:31%; }
+  .cheek { position:absolute; top:58%; width:13%; height:9%; border-radius:50%; background:#efe0d2; }
+  #cheekL { left:20%; } #cheekR { right:20%; }
+  #mouth { position:absolute; left:50%; top:63%; width:16%; height:4%;
+           transform:translateX(-50%); border-radius:50%; background:#9a5a63;
+           transition:height .05s linear; }
+  .note { text-align:center; color:#5a6b7d; font-size:15px; line-height:1.6; margin:6px 4px; }
+  #captions { background:#fff; border-radius:16px; padding:14px 16px; min-height:96px;
+              font-size:20px; line-height:1.6; margin:12px 0; }
+  #capYou { color:#20509e; } #capIt { color:#1c2733; margin-top:6px; }
+  .capLabel { font-size:14px; color:#7a8a9c; }
+  .row { display:flex; gap:10px; margin:10px 0; }
+  button { flex:1; font-size:20px; font-weight:700; padding:18px 6px; border:0;
+           border-radius:16px; background:#fff; color:#1c2733;
+           box-shadow:0 2px 8px rgba(30,50,80,.12); cursor:pointer; }
+  button:active { transform:scale(.98); }
+  button:disabled { opacity:.45; }
+  #btnStart { background:#1e9e5a; color:#fff; font-size:24px; padding:22px 6px; }
+  #btnHang { background:#d93a3a; color:#fff; }
+  button.on { background:#20509e; color:#fff; }
+  #volLabel { text-align:center; font-size:16px; color:#5a6b7d; }
+</style>
+</head>
+<body>
+<h1>Hermes 即時語音試驗版</h1>
+<div id="status">還沒開始</div>
+<div id="timer">00:00</div>
+<div id="error"><div id="errorText"></div><div id="diag"></div></div>
+
+<div id="stage">
+  <div id="ring"></div>
+  <div id="face">
+    <div class="ear" id="earL"></div><div class="ear" id="earR"></div>
+    <div id="hat"></div>
+    <div class="eye" id="eyeL"></div><div class="eye" id="eyeR"></div>
+    <div class="cheek" id="cheekL"></div><div class="cheek" id="cheekR"></div>
+    <div id="mouth"></div>
+  </div>
+</div>
+<p class="note">這是自做的動畫，不是 Muse 官方表情頭像，嘴型不會完全對上每個字。</p>
+
+<div id="captions">
+  <div><span class="capLabel">你說：</span><span id="capYou"></span></div>
+  <div id="capItWrap"><span class="capLabel">它說：</span><span id="capIt"></span></div>
+</div>
+
+<div class="row"><button id="btnStart">開始通話</button></div>
+<div class="row">
+  <button id="btnMic" disabled>麥克風：開</button>
+  <button id="btnHang" disabled>掛斷</button>
+</div>
+<div class="row">
+  <button id="btnCap" class="on">字幕：開</button>
+  <button id="btnVolDown">音量－</button>
+  <button id="btnVolUp">音量＋</button>
+</div>
+<div id="volLabel">播放音量 100%</div>
+<p class="note">擴音：網頁沒辦法切換聽筒和擴音，請用手機旁邊的音量鍵，或從螢幕上方拉下控制中心調整。這裡的音量按鈕只調它說話的播放音量。</p>
+<p class="note">提醒：這是免費版，對話內容 Google 會拿去改進產品，私密的事不要在這裡講。一次通話大約 15 分鐘上限，斷了再按開始通話重連。</p>
+
+<script>
+"use strict";
+var $ = function(id){ return document.getElementById(id); };
+var statusEl=$("status"), timerEl=$("timer"), errorEl=$("error"),
+    errorText=$("errorText"), diagEl=$("diag"),
+    capYou=$("capYou"), capIt=$("capIt"),
+    btnStart=$("btnStart"), btnMic=$("btnMic"), btnHang=$("btnHang"),
+    btnCap=$("btnCap"), mouth=$("mouth"), ring=$("ring");
+
+function readToken(){
+  var h = location.hash.replace(/^#/, "");
+  var parts = h.split("&");
+  for (var i=0;i<parts.length;i++){
+    var kv = parts[i].split("=");
+    if (kv[0]==="t" && kv[1]) {
+      try { return decodeURIComponent(kv.slice(1).join("=")); }
+      catch(e){ return kv.slice(1).join("="); }
+    }
+  }
+  return null;
+}
+var token = readToken();
+
+var ws=null, stream=null, audioCtx=null, micSource=null, processor=null,
+    gainNode=null, analyser=null, playTime=0, sources=[],
+    micOn=true, capOn=true, volume=1, startedAt=0, timerId=null, rafId=null,
+    inCall=false, setupDone=false, youBuf="", itBuf="";
+
+function setStatus(t){ statusEl.textContent=t; }
+function showError(text, err){
+  errorText.textContent=text;
+  errorEl.style.display="block";
+  var perm="查不到";
+  function done(){
+    var inFrame = (window.self!==window.top) ? "是" : "否";
+    diagEl.textContent = "診斷小字（截圖給 Muse 看）：錯誤 " +
+      (err && err.name ? err.name : "無") +
+      "；原文 " + (err && err.message ? err.message : "無") +
+      "；權限狀態 " + perm +
+      "；安全連線 " + (window.isSecureContext ? "是" : "否") +
+      "；在框框裡 " + inFrame +
+      "；麥克風功能 " + (navigator.mediaDevices && navigator.mediaDevices.getUserMedia ? "有" : "沒有") +
+      "；" + navigator.userAgent;
+  }
+  if (navigator.permissions && navigator.permissions.query){
+    navigator.permissions.query({name:"microphone"}).then(function(r){
+      perm = r.state==="granted" ? "已允許" : (r.state==="denied" ? "已拒絕" : "還沒問");
+      done();
+    }).catch(done);
+  } else done();
+}
+function hideError(){ errorEl.style.display="none"; }
+
+function fmtTime(s){
+  var m=Math.floor(s/60), ss=s%60;
+  return (m<10?"0":"")+m+":"+(ss<10?"0":"")+ss;
+}
+function startTimer(){
+  startedAt=Date.now();
+  timerId=setInterval(function(){
+    timerEl.textContent=fmtTime(Math.floor((Date.now()-startedAt)/1000));
+  },500);
+}
+function stopTimer(){ if(timerId){clearInterval(timerId); timerId=null;} }
+
+function b64encode(bytes){
+  var bin="", chunk=8192;
+  for (var i=0;i<bytes.length;i+=chunk){
+    bin += String.fromCharCode.apply(null, bytes.subarray(i,i+chunk));
+  }
+  return btoa(bin);
+}
+function b64decode(b64){
+  var bin=atob(b64), bytes=new Uint8Array(bin.length);
+  for (var i=0;i<bin.length;i++) bytes[i]=bin.charCodeAt(i);
+  return bytes;
+}
+
+// 把麥克風聲音換成 16kHz、16-bit、單聲道再送出
+function sendAudio(float32, inputRate){
+  if (!ws || ws.readyState!==1 || !micOn || !setupDone) return;
+  var ratio=inputRate/16000, outLen=Math.floor(float32.length/ratio);
+  var pcm=new Int16Array(outLen);
+  for (var i=0;i<outLen;i++){
+    var v=float32[Math.floor(i*ratio)];
+    v=Math.max(-1,Math.min(1,v));
+    pcm[i]= v<0 ? v*32768 : v*32767;
+  }
+  var bytes=new Uint8Array(pcm.buffer);
+  ws.send(JSON.stringify({realtimeInput:{audio:{
+    data:b64encode(bytes), mimeType:"audio/pcm;rate=16000"}}}));
+}
+
+// 播放它回的 24kHz 聲音，排隊接著播
+function playAudio(b64){
+  var bytes=b64decode(b64);
+  var pcm=new Int16Array(bytes.buffer, bytes.byteOffset, Math.floor(bytes.byteLength/2));
+  var buf=audioCtx.createBuffer(1, pcm.length, 24000);
+  var ch=buf.getChannelData(0);
+  for (var i=0;i<pcm.length;i++) ch[i]=pcm[i]/32768;
+  var src=audioCtx.createBufferSource();
+  src.buffer=buf; src.connect(analyser);
+  var now=audioCtx.currentTime;
+  if (playTime<now) playTime=now+0.05;
+  src.start(playTime);
+  playTime += buf.duration;
+  sources.push(src);
+  src.onended=function(){
+    var k=sources.indexOf(src); if(k>=0) sources.splice(k,1);
+  };
+}
+function stopPlayback(){
+  sources.forEach(function(s){ try{s.stop();}catch(e){} });
+  sources=[]; playTime=0;
+}
+
+// 嘴巴跟播放音量動、外圈跟麥克風音量動
+var micLevel=0;
+function animate(){
+  rafId=requestAnimationFrame(animate);
+  var level=0;
+  if (analyser){
+    var data=new Uint8Array(analyser.fftSize);
+    analyser.getByteTimeDomainData(data);
+    var sum=0;
+    for (var i=0;i<data.length;i++){ var d=(data[i]-128)/128; sum+=d*d; }
+    level=Math.sqrt(sum/data.length);
+  }
+  mouth.style.height=(4+Math.min(16,level*90))+"%";
+  ring.style.transform="scale("+(1+Math.min(0.06,micLevel*0.5))+")";
+}
+
+function cleanup(msg){
+  inCall=false; setupDone=false;
+  stopTimer(); stopPlayback();
+  if (rafId){cancelAnimationFrame(rafId); rafId=null;}
+  if (processor){ try{processor.disconnect();}catch(e){} processor=null; }
+  if (micSource){ try{micSource.disconnect();}catch(e){} micSource=null; }
+  if (stream){ stream.getTracks().forEach(function(t){t.stop();}); stream=null; }
+  if (ws){ try{ws.close();}catch(e){} ws=null; }
+  if (audioCtx){ try{audioCtx.close();}catch(e){} audioCtx=null; }
+  analyser=null; gainNode=null; micLevel=0;
+  mouth.style.height="4%"; ring.style.transform="scale(1)";
+  btnStart.disabled=false; btnMic.disabled=true; btnHang.disabled=true;
+  if (msg) setStatus(msg);
+}
+
+function handleMessage(ev){
+  var text = typeof ev.data==="string" ? ev.data : null;
+  if (text===null){
+    // 二進位訊息先轉文字
+    ev.data.text().then(function(t){ handleJson(t); });
+    return;
+  }
+  handleJson(text);
+}
+function handleJson(text){
+  var msg;
+  try { msg=JSON.parse(text); } catch(e){ return; }
+  if (msg.setupComplete){ setupDone=true; setStatus("通話中，可以說話了"); return; }
+  if (msg.goAway){ if (capOn) capIt.textContent=itBuf+"（快到時間上限，斷了請按開始重連）"; return; }
+  var sc=msg.serverContent;
+  if (!sc) return;
+  if (sc.interrupted){ stopPlayback(); }
+  if (sc.inputTranscription){
+    if (sc.inputTranscription.text) youBuf += sc.inputTranscription.text;
+    if (capOn) capYou.textContent=youBuf;
+    if (sc.inputTranscription.finished) youBuf="";
+  }
+  if (sc.outputTranscription){
+    if (sc.outputTranscription.text) itBuf += sc.outputTranscription.text;
+    if (capOn) capIt.textContent=itBuf;
+    if (sc.outputTranscription.finished) itBuf="";
+  }
+  if (sc.modelTurn && sc.modelTurn.parts){
+    sc.modelTurn.parts.forEach(function(p){
+      if (p.inlineData && p.inlineData.data) playAudio(p.inlineData.data);
+    });
+  }
+}
+
+function startCall(){
+  hideError();
+  if (!token){
+    setStatus("還沒開始");
+    showError("這個連結少了通話鑰匙，沒辦法開始。請回 Muse 跟我說要新的通話連結，我會給你一條新的。", null);
+    return;
+  }
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){
+    showError("這個瀏覽器沒有麥克風功能，開不起來。請換 Reynard 開這個頁面再試。", null);
+    return;
+  }
+  btnStart.disabled=true;
+  setStatus("準備中，先開麥克風…");
+  // 按下按鈕第一件事就要麥克風，不要先等別的
+  navigator.mediaDevices.getUserMedia({
+    audio:{echoCancellation:true, noiseSuppression:true}
+  }).catch(function(){
+    return navigator.mediaDevices.getUserMedia({audio:true});
+  }).then(function(s){
+    stream=s;
+    var AC=window.AudioContext||window.webkitAudioContext;
+    audioCtx=new AC();
+    gainNode=audioCtx.createGain(); gainNode.gain.value=volume;
+    analyser=audioCtx.createAnalyser(); analyser.fftSize=512;
+    analyser.connect(gainNode); gainNode.connect(audioCtx.destination);
+    micSource=audioCtx.createMediaStreamSource(stream);
+    processor=audioCtx.createScriptProcessor(4096,1,1);
+    processor.onaudioprocess=function(e){
+      var data=e.inputBuffer.getChannelData(0);
+      var sum=0;
+      for (var i=0;i<data.length;i+=16) sum+=data[i]*data[i];
+      micLevel=Math.sqrt(sum/(data.length/16));
+      sendAudio(data, audioCtx.sampleRate);
+    };
+    micSource.connect(processor);
+    var mute=audioCtx.createGain(); mute.gain.value=0;
+    processor.connect(mute); mute.connect(audioCtx.destination);
+    return audioCtx.resume();
+  }).then(function(){
+    setStatus("連線中…");
+    var url="wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained?access_token="+encodeURIComponent(token);
+    ws=new WebSocket(url);
+    ws.onopen=function(){
+      ws.send(JSON.stringify({setup:{
+        model:"models/gemini-4-live",
+        generationConfig:{responseModalities:["AUDIO"]},
+        inputAudioTranscription:{},
+        outputAudioTranscription:{},
+        systemInstruction:{parts:[{text:"用繁體中文、國語口語回答，簡短白話。你是 Hermes 語音試驗版助理。"}]}
+      }}));
+      inCall=true;
+      btnMic.disabled=false; btnHang.disabled=false;
+      startTimer(); animate();
+    };
+    ws.onmessage=handleMessage;
+    ws.onerror=function(){
+      if (inCall || ws){
+        showError("連線出問題了。可能是通話鑰匙過期了，請回 Muse 跟我說要新的通話連結；或檢查網路再按開始通話。", null);
+        cleanup("連線失敗");
+      }
+    };
+    ws.onclose=function(ev){
+      if (inCall){
+        cleanup("通話結束了");
+        if (ev && ev.code && ev.code!==1000){
+          showError("通話被斷開了（代碼 "+ev.code+"）。一次通話大約 15 分鐘上限，鑰匙也可能過期。請回 Muse 跟我說要新的通話連結，或再按開始通話試一次。", null);
+        }
+      }
+    };
+  }).catch(function(err){
+    btnStart.disabled=false;
+    setStatus("出問題了");
+    var name=err && err.name ? err.name : "";
+    var text;
+    if (name==="NotAllowedError" || name==="SecurityError"){
+      text="麥克風被擋住了，開不起來。請先關掉這個頁面再重開，按開始通話；如果跳出問你要不要允許麥克風，請按允許。還是不行的話，截圖給 Muse 看。";
+    } else if (name==="NotFoundError"){
+      text="找不到麥克風。請確認手機麥克風正常，再按開始通話。";
+    } else if (name==="NotReadableError"){
+      text="麥克風被別的通話占用了。請先掛掉其他通話，再按開始通話。";
+    } else {
+      text="麥克風開不起來。請截圖給 Muse 看，我看下面的小字就知道卡在哪。";
+    }
+    showError(text, err);
+    cleanup("出問題了");
+  });
+}
+
+btnStart.addEventListener("click", startCall);
+btnHang.addEventListener("click", function(){ cleanup("通話結束了"); });
+btnMic.addEventListener("click", function(){
+  micOn=!micOn;
+  if (stream) stream.getAudioTracks().forEach(function(t){ t.enabled=micOn; });
+  btnMic.textContent="麥克風："+(micOn?"開":"關");
+  btnMic.classList.toggle("on", !micOn);
+});
+btnCap.addEventListener("click", function(){
+  capOn=!capOn;
+  btnCap.textContent="字幕："+(capOn?"開":"關");
+  btnCap.classList.toggle("on", capOn);
+  $("captions").style.display=capOn?"block":"none";
+});
+function setVolume(v){
+  volume=Math.max(0,Math.min(1.5,v));
+  if (gainNode) gainNode.gain.value=volume;
+  $("volLabel").textContent="播放音量 "+Math.round(volume*100)+"%";
+}
+$("btnVolUp").addEventListener("click", function(){ setVolume(volume+0.1); });
+$("btnVolDown").addEventListener("click", function(){ setVolume(volume-0.1); });
+
+if (!token){
+  setStatus("還沒開始");
+  showError("這個連結少了通話鑰匙，沒辦法開始。請回 Muse 跟我說要新的通話連結，我會給你一條新的。", null);
+}
+</script>
+</body>
+</html>
