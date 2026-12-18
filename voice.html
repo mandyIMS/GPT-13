@@ -5,46 +5,65 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Hermes 即時語音試驗版</title>
 <style>
-  * { box-sizing: border-box; }
-  body { margin:0; font-family:-apple-system,"PingFang TC","Microsoft JhengHei",sans-serif;
-         background:#eef3fb; color:#1c2733; padding:16px 16px 40px; }
-  h1 { font-size:26px; text-align:center; margin:8px 0 4px; }
-  #status { text-align:center; font-size:20px; font-weight:700; margin:6px 0 2px; }
-  #timer { text-align:center; font-size:18px; color:#5a6b7d; margin-bottom:10px; }
-  #error { display:none; background:#fbe3e8; border-radius:16px; padding:16px;
-           font-size:19px; line-height:1.55; margin:10px 0; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html,body { margin:0; padding:0; }
+  body { font-family:-apple-system,"PingFang TC","Microsoft JhengHei",sans-serif;
+         background:linear-gradient(180deg,#f7f4ec 0%,#eef3f1 55%,#e8f0ee 100%);
+         color:#26313a; min-height:100dvh; display:flex; flex-direction:column;
+         align-items:center; padding:14px 16px calc(16px + env(safe-area-inset-bottom)); }
+  h1 { font-size:21px; font-weight:700; margin:2px 0 0; color:#4a4238; letter-spacing:.5px; }
+  #status { font-size:22px; font-weight:700; margin-top:8px; }
+  #timer { font-size:17px; color:#7d8a90; margin-top:2px; font-variant-numeric:tabular-nums; }
+  #error { display:none; width:100%; max-width:460px; background:rgba(251,227,232,.92);
+           border-radius:18px; padding:16px 18px; font-size:19px; line-height:1.55; margin-top:12px; }
   #diag { font-size:13px; color:#6b5a63; word-break:break-all; margin-top:10px; line-height:1.5; }
-  #stage { position:relative; width:min(78vw,340px); aspect-ratio:1; margin:8px auto; }
-  #ring { position:absolute; inset:0; border-radius:50%; background:#cdeee2;
+
+  /* 中央頭像卡片 */
+  #card { width:min(88vw,380px); aspect-ratio:4/4.4; margin-top:14px; position:relative;
+          background:rgba(255,255,255,.72); border-radius:36px;
+          box-shadow:0 14px 38px rgba(90,80,55,.14), inset 0 1px 0 rgba(255,255,255,.9);
+          display:flex; align-items:center; justify-content:center; overflow:hidden; }
+  #glow { position:absolute; width:78%; aspect-ratio:1; border-radius:50%;
+          background:radial-gradient(circle,rgba(190,228,205,.85) 0%,rgba(190,228,205,.35) 55%,rgba(190,228,205,0) 72%);
           transition:transform .08s linear; }
-  #face { position:absolute; inset:9%; border-radius:50%; background:#f3ead9; }
-  .ear { position:absolute; top:2%; width:24%; height:24%; border-radius:50%; background:#e3c8c8; }
-  .ear::after { content:""; position:absolute; inset:28%; border-radius:50%; background:#e79fb2; }
-  #earL { left:8%; } #earR { right:8%; }
-  #hat { position:absolute; top:6%; left:16%; width:68%; height:26%;
-         border-radius:50%; background:#8fd3ea; }
-  .eye { position:absolute; top:46%; width:7%; height:7%; border-radius:50%; background:#2e4a4a; }
-  #eyeL { left:31%; } #eyeR { right:31%; }
-  .cheek { position:absolute; top:58%; width:13%; height:9%; border-radius:50%; background:#efe0d2; }
-  #cheekL { left:20%; } #cheekR { right:20%; }
-  #mouth { position:absolute; left:50%; top:63%; width:16%; height:4%;
-           transform:translateX(-50%); border-radius:50%; background:#9a5a63;
-           transition:height .05s linear; }
-  .note { text-align:center; color:#5a6b7d; font-size:15px; line-height:1.6; margin:6px 4px; }
-  #captions { background:#fff; border-radius:16px; padding:14px 16px; min-height:96px;
-              font-size:20px; line-height:1.6; margin:12px 0; }
-  #capYou { color:#20509e; } #capIt { color:#1c2733; margin-top:6px; }
-  .capLabel { font-size:14px; color:#7a8a9c; }
-  .row { display:flex; gap:10px; margin:10px 0; }
-  button { flex:1; font-size:20px; font-weight:700; padding:18px 6px; border:0;
-           border-radius:16px; background:#fff; color:#1c2733;
-           box-shadow:0 2px 8px rgba(30,50,80,.12); cursor:pointer; }
-  button:active { transform:scale(.98); }
-  button:disabled { opacity:.45; }
-  #btnStart { background:#1e9e5a; color:#fff; font-size:24px; padding:22px 6px; }
-  #btnHang { background:#d93a3a; color:#fff; }
-  button.on { background:#20509e; color:#fff; }
-  #volLabel { text-align:center; font-size:16px; color:#5a6b7d; }
+  #avatar { width:82%; position:relative; }
+  .breathe { animation:breathe 3.6s ease-in-out infinite; transform-origin:50% 88%; }
+  @keyframes breathe { 0%,100%{transform:scale(1,1)} 50%{transform:scale(1.012,1.022)} }
+  .blink { animation:blink 4.8s infinite; transform-origin:center; transform-box:fill-box; }
+  @keyframes blink { 0%,92%,100%{transform:scaleY(1)} 95%{transform:scaleY(.08)} }
+  #mouth { transform-origin:center; transform-box:fill-box; }
+  .note { text-align:center; color:#8a948f; font-size:13.5px; line-height:1.55; margin:10px 8px 0; max-width:440px; }
+
+  /* 字幕條：只顯示最新一句 */
+  #capBar { display:none; width:100%; max-width:460px; margin-top:14px;
+            background:rgba(28,34,38,.82); color:#fff; border-radius:18px;
+            padding:13px 18px; font-size:21px; line-height:1.5; min-height:58px;
+            align-items:flex-start; gap:10px; }
+  #capWho { flex:0 0 auto; font-size:14px; font-weight:700; margin-top:5px;
+            padding:2px 10px; border-radius:999px; background:#5b8def; }
+  #capWho.it { background:#e08a5a; }
+  #capText { flex:1; word-break:break-word; }
+
+  /* 按鈕 */
+  #btnStart { margin-top:20px; width:min(88vw,380px); font-size:25px; font-weight:700;
+              padding:19px 0; border:0; border-radius:999px; background:#22a35c; color:#fff;
+              box-shadow:0 8px 22px rgba(34,163,92,.35); cursor:pointer; }
+  #btnStart:active { transform:scale(.98); }
+  #btnStart:disabled { opacity:.45; box-shadow:none; }
+  #controls { display:flex; gap:16px; margin-top:20px; align-items:flex-start; justify-content:center; flex-wrap:wrap; }
+  .ctl { display:flex; flex-direction:column; align-items:center; gap:6px; width:68px; }
+  .ctl button { width:64px; height:64px; border-radius:50%; border:0; cursor:pointer;
+                background:rgba(255,255,255,.78); color:#3c4a52;
+                box-shadow:0 4px 14px rgba(90,80,55,.16), inset 0 1px 0 rgba(255,255,255,.9);
+                display:flex; align-items:center; justify-content:center; padding:0; }
+  .ctl button:active { transform:scale(.95); }
+  .ctl button:disabled { opacity:.4; }
+  .ctl button.on { background:#3c4a52; color:#fff; }
+  .ctl button svg { width:28px; height:28px; }
+  .ctl span { font-size:14px; color:#6d7a80; }
+  #btnHang { background:#e03e3e; color:#fff; box-shadow:0 6px 18px rgba(224,62,62,.4); }
+  #btnHang:disabled { background:rgba(255,255,255,.78); color:#3c4a52; box-shadow:0 4px 14px rgba(90,80,55,.16); }
+  #volLabel { font-size:14px; color:#8a948f; margin-top:10px; }
 </style>
 </head>
 <body>
@@ -53,45 +72,91 @@
 <div id="timer">00:00</div>
 <div id="error"><div id="errorText"></div><div id="diag"></div></div>
 
-<div id="stage">
-  <div id="ring"></div>
-  <div id="face">
-    <div class="ear" id="earL"></div><div class="ear" id="earR"></div>
-    <div id="hat"></div>
-    <div class="eye" id="eyeL"></div><div class="eye" id="eyeR"></div>
-    <div class="cheek" id="cheekL"></div><div class="cheek" id="cheekR"></div>
-    <div id="mouth"></div>
-  </div>
+<div id="card">
+  <div id="glow"></div>
+  <svg id="avatar" viewBox="0 0 300 320" aria-label="Q版毛絨角色">
+    <g class="breathe">
+      <!-- 小腳 -->
+      <ellipse cx="108" cy="302" rx="30" ry="13" fill="#e9dcc4"/>
+      <ellipse cx="192" cy="302" rx="30" ry="13" fill="#e9dcc4"/>
+      <!-- 耳朵 -->
+      <circle cx="74" cy="72" r="34" fill="#f6ecd8"/>
+      <circle cx="226" cy="72" r="34" fill="#f6ecd8"/>
+      <circle cx="74" cy="72" r="17" fill="#f3c6c0"/>
+      <circle cx="226" cy="72" r="17" fill="#f3c6c0"/>
+      <!-- 圓滾滾奶油色身體 -->
+      <path d="M150 38 C 226 38 262 104 262 178 C 262 252 216 300 150 300 C 84 300 38 252 38 178 C 38 104 74 38 150 38 Z" fill="#fbf3df"/>
+      <path d="M150 38 C 226 38 262 104 262 178 C 262 252 216 300 150 300 C 84 300 38 252 38 178 C 38 104 74 38 150 38 Z" fill="none" stroke="#eee0c6" stroke-width="5"/>
+      <!-- 頭頂一撮毛 -->
+      <path d="M138 42 Q150 16 164 40 Q154 30 150 44 Q146 30 138 42 Z" fill="#f3e5c8"/>
+      <!-- 小手 -->
+      <ellipse cx="44" cy="212" rx="17" ry="30" fill="#f6ecd8" transform="rotate(18 44 212)"/>
+      <ellipse cx="256" cy="212" rx="17" ry="30" fill="#f6ecd8" transform="rotate(-18 256 212)"/>
+      <!-- 肚子 -->
+      <ellipse cx="150" cy="238" rx="62" ry="48" fill="#fffaf0"/>
+      <!-- 腮紅 -->
+      <ellipse cx="88" cy="178" rx="19" ry="12" fill="#f6c9bd" opacity=".85"/>
+      <ellipse cx="212" cy="178" rx="19" ry="12" fill="#f6c9bd" opacity=".85"/>
+      <!-- 眼睛 -->
+      <g class="blink">
+        <circle cx="108" cy="150" r="11" fill="#33413f"/>
+        <circle cx="192" cy="150" r="11" fill="#33413f"/>
+        <circle cx="112" cy="146" r="3.6" fill="#fff"/>
+        <circle cx="196" cy="146" r="3.6" fill="#fff"/>
+      </g>
+      <!-- 鼻子 -->
+      <ellipse cx="150" cy="170" rx="7" ry="5" fill="#d99a8c"/>
+      <!-- 嘴巴：跟播放音量開合 -->
+      <ellipse id="mouth" cx="150" cy="190" rx="13" ry="4" fill="#9a5a63"/>
+      <ellipse id="tongue" cx="150" cy="193" rx="7" ry="2" fill="#e79fb2"/>
+    </g>
+  </svg>
 </div>
 <p class="note">這是自做的動畫，不是 Muse 官方表情頭像，嘴型不會完全對上每個字。</p>
 
-<div id="captions">
-  <div><span class="capLabel">你說：</span><span id="capYou"></span></div>
-  <div id="capItWrap"><span class="capLabel">它說：</span><span id="capIt"></span></div>
-</div>
+<div id="capBar"><span id="capWho">你</span><span id="capText"></span></div>
 
-<div class="row"><button id="btnStart">開始通話</button></div>
-<div class="row">
-  <button id="btnMic" disabled>麥克風：開</button>
-  <button id="btnHang" disabled>掛斷</button>
-</div>
-<div class="row">
-  <button id="btnCap" class="on">字幕：開</button>
-  <button id="btnVolDown">音量－</button>
-  <button id="btnVolUp">音量＋</button>
+<button id="btnStart">開始通話</button>
+
+<div id="controls">
+  <div class="ctl">
+    <button id="btnCap" class="on" aria-label="字幕開關">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2.5" y="5" width="19" height="14" rx="3"/><path d="M10.5 10.2a2.6 2.6 0 1 0 0 3.6M18 10.2a2.6 2.6 0 1 0 0 3.6" stroke-linecap="round"/></svg>
+    </button><span id="capLabel">字幕開</span>
+  </div>
+  <div class="ctl">
+    <button id="btnVolDown" aria-label="音量小">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5H4z" fill="currentColor" stroke="none"/><path d="M15.5 9.8a3.4 3.4 0 0 1 0 4.4"/></svg>
+    </button><span>音量－</span>
+  </div>
+  <div class="ctl">
+    <button id="btnVolUp" aria-label="音量大">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5H4z" fill="currentColor" stroke="none"/><path d="M15.5 9.8a3.4 3.4 0 0 1 0 4.4M18 7.5a6.6 6.6 0 0 1 0 9"/></svg>
+    </button><span>音量＋</span>
+  </div>
+  <div class="ctl">
+    <button id="btnMic" disabled aria-label="麥克風開關">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3" fill="currentColor" stroke="none"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/></svg>
+    </button><span id="micLabel">麥克風開</span>
+  </div>
+  <div class="ctl">
+    <button id="btnHang" disabled aria-label="掛斷">
+      <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 15.2c-3.9 0-7.6-1.5-10.3-4.2-.5-.5-.5-1.3 0-1.8L3.6 7.3c.5-.5 1.3-.5 1.8 0l2.4 2.4c.5.5.5 1.3 0 1.8l-.9.9c1.4 1.2 3.2 1.9 5.1 1.9s3.7-.7 5.1-1.9l-.9-.9c-.5-.5-.5-1.3 0-1.8l2.4-2.4c.5-.5 1.3-.5 1.8 0l1.9 1.9c.5.5.5 1.3 0 1.8C19.6 13.7 15.9 15.2 12 15.2z"/></svg>
+    </button><span>掛斷</span>
+  </div>
 </div>
 <div id="volLabel">播放音量 100%</div>
-<p class="note">擴音：網頁沒辦法切換聽筒和擴音，請用手機旁邊的音量鍵，或從螢幕上方拉下控制中心調整。這裡的音量按鈕只調它說話的播放音量。</p>
-<p class="note">提醒：這是免費版，對話內容 Google 會拿去改進產品，私密的事不要在這裡講。一次通話大約 15 分鐘上限，斷了再按開始通話重連。</p>
+<p class="note">擴音：網頁沒辦法切換聽筒和擴音，請用手機旁邊的音量鍵。這裡的音量按鈕只調它說話的聲音。</p>
+<p class="note">提醒：免費版對話 Google 會拿去改進產品，私密的事不要在這裡講。一次通話約 15 分鐘上限，斷了再按開始重連。</p>
 
 <script>
 "use strict";
 var $ = function(id){ return document.getElementById(id); };
 var statusEl=$("status"), timerEl=$("timer"), errorEl=$("error"),
     errorText=$("errorText"), diagEl=$("diag"),
-    capYou=$("capYou"), capIt=$("capIt"),
+    capBar=$("capBar"), capWho=$("capWho"), capText=$("capText"),
     btnStart=$("btnStart"), btnMic=$("btnMic"), btnHang=$("btnHang"),
-    btnCap=$("btnCap"), mouth=$("mouth"), ring=$("ring");
+    btnCap=$("btnCap"), mouth=$("mouth"), tongue=$("tongue"), glow=$("glow");
 
 function readToken(){
   var h = location.hash.replace(/^#/, "");
@@ -136,6 +201,16 @@ function showError(text, err){
   } else done();
 }
 function hideError(){ errorEl.style.display="none"; }
+
+// 字幕條只顯示最新一句
+function showCaption(who, text){
+  if (!capOn || !text) return;
+  capWho.textContent = who==="you" ? "你" : "它";
+  capWho.className = who==="you" ? "" : "it";
+  capWho.id = "capWho";
+  capText.textContent = text;
+  capBar.style.display = "flex";
+}
 
 function fmtTime(s){
   var m=Math.floor(s/60), ss=s%60;
@@ -200,7 +275,7 @@ function stopPlayback(){
   sources=[]; playTime=0;
 }
 
-// 嘴巴跟播放音量動、外圈跟麥克風音量動
+// 嘴巴跟播放音量動、光圈跟麥克風音量動
 var micLevel=0;
 function animate(){
   rafId=requestAnimationFrame(animate);
@@ -212,8 +287,10 @@ function animate(){
     for (var i=0;i<data.length;i++){ var d=(data[i]-128)/128; sum+=d*d; }
     level=Math.sqrt(sum/data.length);
   }
-  mouth.style.height=(4+Math.min(16,level*90))+"%";
-  ring.style.transform="scale("+(1+Math.min(0.06,micLevel*0.5))+")";
+  var open=1+Math.min(2.6,level*14);
+  mouth.setAttribute("ry",(4*open).toFixed(1));
+  tongue.setAttribute("ry",(2*open).toFixed(1));
+  glow.style.transform="scale("+(1+Math.min(0.14,micLevel*1.1))+")";
 }
 
 function cleanup(msg){
@@ -226,7 +303,8 @@ function cleanup(msg){
   if (ws){ try{ws.close();}catch(e){} ws=null; }
   if (audioCtx){ try{audioCtx.close();}catch(e){} audioCtx=null; }
   analyser=null; gainNode=null; micLevel=0;
-  mouth.style.height="4%"; ring.style.transform="scale(1)";
+  mouth.setAttribute("ry","4"); tongue.setAttribute("ry","2");
+  glow.style.transform="scale(1)";
   btnStart.disabled=false; btnMic.disabled=true; btnHang.disabled=true;
   if (msg) setStatus(msg);
 }
@@ -234,7 +312,6 @@ function cleanup(msg){
 function handleMessage(ev){
   var text = typeof ev.data==="string" ? ev.data : null;
   if (text===null){
-    // 二進位訊息先轉文字
     ev.data.text().then(function(t){ handleJson(t); });
     return;
   }
@@ -244,18 +321,18 @@ function handleJson(text){
   var msg;
   try { msg=JSON.parse(text); } catch(e){ return; }
   if (msg.setupComplete){ setupDone=true; setStatus("通話中，可以說話了"); return; }
-  if (msg.goAway){ if (capOn) capIt.textContent=itBuf+"（快到時間上限，斷了請按開始重連）"; return; }
+  if (msg.goAway){ showCaption("it", itBuf+"（快到時間上限，斷了請按開始重連）"); return; }
   var sc=msg.serverContent;
   if (!sc) return;
   if (sc.interrupted){ stopPlayback(); }
   if (sc.inputTranscription){
     if (sc.inputTranscription.text) youBuf += sc.inputTranscription.text;
-    if (capOn) capYou.textContent=youBuf;
+    showCaption("you", youBuf);
     if (sc.inputTranscription.finished) youBuf="";
   }
   if (sc.outputTranscription){
     if (sc.outputTranscription.text) itBuf += sc.outputTranscription.text;
-    if (capOn) capIt.textContent=itBuf;
+    showCaption("it", itBuf);
     if (sc.outputTranscription.finished) itBuf="";
   }
   if (sc.modelTurn && sc.modelTurn.parts){
@@ -358,14 +435,14 @@ btnHang.addEventListener("click", function(){ cleanup("通話結束了"); });
 btnMic.addEventListener("click", function(){
   micOn=!micOn;
   if (stream) stream.getAudioTracks().forEach(function(t){ t.enabled=micOn; });
-  btnMic.textContent="麥克風："+(micOn?"開":"關");
+  $("micLabel").textContent="麥克風"+(micOn?"開":"關");
   btnMic.classList.toggle("on", !micOn);
 });
 btnCap.addEventListener("click", function(){
   capOn=!capOn;
-  btnCap.textContent="字幕："+(capOn?"開":"關");
+  $("capLabel").textContent="字幕"+(capOn?"開":"關");
   btnCap.classList.toggle("on", capOn);
-  $("captions").style.display=capOn?"block":"none";
+  capBar.style.display=capOn && capText.textContent ? "flex" : "none";
 });
 function setVolume(v){
   volume=Math.max(0,Math.min(1.5,v));
