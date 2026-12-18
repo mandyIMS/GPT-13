@@ -322,7 +322,6 @@ final class GPTBrowserViewController: UIViewController {
             // error, whose text carries an [r6] marker only if the
             // packaging-patched module is actually loaded.
             let locations = [
-                "resource://muse-diag/",
                 "resource://android/assets/web_extensions/diag/",
                 "resource://android/",
             ]
