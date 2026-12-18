@@ -7,6 +7,14 @@
 
   const done = new WeakSet();
 
+  const consumeSwiftVoiceFullscreen = () => {
+    try {
+      return window.prompt("__GPT_VOICE_FS_CONSUME__", "") === "1";
+    } catch (e) {
+      return false;
+    }
+  };
+
   function findControls(video) {
     let el = video.parentElement;
     for (let i = 0; i < 8 && el && el !== document.body; i++) {
@@ -78,21 +86,23 @@
       if (overlay) return;
       if (!document.body.contains(video)) { bar.style.display = "none"; return; }
       const r = video.getBoundingClientRect();
+      const c = controls ? controls.getBoundingClientRect() : null;
       if (r.width > 60 && r.height > 60) {
         bar.style.display = "flex";
         bar.style.right = "auto";
         bar.style.bottom = "auto";
-        bar.style.left = Math.max(4, Math.min(window.innerWidth - 42, r.right - 44)) + "px";
-        bar.style.top = Math.max(4, r.top + 8) + "px";
-      } else {
-        const c = controls ? controls.getBoundingClientRect() : null;
-        if (c && c.width > 40) {
-          bar.style.display = "flex";
-          bar.style.right = "auto";
-          bar.style.left = Math.min(window.innerWidth - 46, c.right + 6) + "px";
-          bar.style.bottom = "auto";
-          bar.style.top = Math.max(4, c.top + (c.height - 38) / 2) + "px";
-        }
+        const left = Math.max(4, Math.min(window.innerWidth - 40, r.right - 22));
+        const top = (c && c.height > 20)
+          ? Math.max(4, c.top + (c.height - 36) / 2)
+          : Math.max(4, r.bottom - 44);
+        bar.style.left = Math.round(left) + "px";
+        bar.style.top = Math.round(top) + "px";
+      } else if (c && c.width > 40) {
+        bar.style.display = "flex";
+        bar.style.right = "auto";
+        bar.style.left = Math.min(window.innerWidth - 46, c.right + 6) + "px";
+        bar.style.bottom = "auto";
+        bar.style.top = Math.max(4, c.top + (c.height - 36) / 2) + "px";
       }
     };
     placeBar();
@@ -275,11 +285,27 @@
         captionOn && captionBox.textContent ? "block" : "none";
     });
 
+    const keepPlaying = () => {
+      try { if (video.paused) video.play().catch(() => {}); } catch (e) {}
+    };
+    ["loadedmetadata", "loadeddata", "canplay"].forEach((evt) => {
+      video.addEventListener(evt, keepPlaying);
+    });
+
     let autoExpandTimer = null;
     let autoExpandDelayTimer = null;
-    let shortcutTs = 0;
-    try { shortcutTs = Number(sessionStorage.getItem("muse-shortcut-fs") || 0); } catch (e) {}
-    if (shortcutTs && Date.now() - shortcutTs < 45000) {
+    let shortcutFsPending = false;
+    try {
+      const shortcutTs = Number(sessionStorage.getItem("muse-shortcut-fs") || 0);
+      if (shortcutTs && Date.now() - shortcutTs < 45000) shortcutFsPending = true;
+    } catch (e) {}
+    if (!shortcutFsPending && consumeSwiftVoiceFullscreen()) {
+      shortcutFsPending = true;
+      try { sessionStorage.setItem("muse-shortcut-fs", String(Date.now())); } catch (e) {}
+    }
+
+    const startAutoExpandWatch = () => {
+      if (autoExpandTimer || autoExpandDelayTimer) return;
       let waitTries = 0;
       const tryAutoExpand = () => {
         waitTries += 1;
@@ -291,8 +317,10 @@
           controls = findControls(video);
           if (controls) save(controls);
         }
-        const streamReady = !!video.srcObject && video.videoWidth > 0 && video.readyState >= 2;
-        if (streamReady && controls) {
+        if (!shortcutFsPending && consumeSwiftVoiceFullscreen()) {
+          shortcutFsPending = true;
+        }
+        if (shortcutFsPending && video.srcObject && controls) {
           if (autoExpandTimer) { clearInterval(autoExpandTimer); autoExpandTimer = null; }
           try { sessionStorage.removeItem("muse-shortcut-fs"); } catch (e) {}
           autoExpandDelayTimer = setTimeout(() => {
@@ -300,17 +328,38 @@
             if (!userInteracted && !overlay && document.body.contains(video) && video.srcObject) {
               expand();
             }
-          }, 150);
+          }, 80);
           return;
         }
-        if (waitTries >= 120) {
+        if (waitTries >= 150) {
           if (autoExpandTimer) { clearInterval(autoExpandTimer); autoExpandTimer = null; }
           try { sessionStorage.removeItem("muse-shortcut-fs"); } catch (e) {}
         }
       };
-      autoExpandTimer = setInterval(tryAutoExpand, 100);
+      autoExpandTimer = setInterval(tryAutoExpand, 80);
       tryAutoExpand();
+    };
+
+    if (shortcutFsPending) {
+      startAutoExpandWatch();
     }
+
+    const onShortcutExpandNow = () => {
+      if (overlay || !document.body.contains(video)) return;
+      userInteracted = false;
+      shortcutFsPending = true;
+      if (!controls) {
+        controls = findControls(video);
+        if (controls) save(controls);
+      }
+      if (video.srcObject && controls) {
+        try { sessionStorage.removeItem("muse-shortcut-fs"); } catch (e) {}
+        expand();
+      } else {
+        startAutoExpandWatch();
+      }
+    };
+    window.addEventListener("muse-shortcut-expand-now", onShortcutExpandNow);
 
     let hadStream = !!video.srcObject;
     const setupAt = Date.now();
@@ -328,6 +377,10 @@
         if (autoExpandDelayTimer) clearTimeout(autoExpandDelayTimer);
         clearInterval(placeTimer);
         clearInterval(captionTimer);
+        window.removeEventListener("muse-shortcut-expand-now", onShortcutExpandNow);
+        ["loadedmetadata", "loadeddata", "canplay"].forEach((evt) => {
+          video.removeEventListener(evt, keepPlaying);
+        });
         if (overlay) overlay.remove();
         bar.remove();
         document.querySelectorAll(".muse-voice-bar, .muse-voice-overlay").forEach((el) => el.remove());
@@ -470,6 +523,13 @@
           Array.from(document.querySelectorAll("video")).some((v) => !!v.srcObject);
         if (alreadyInCall) {
           diagLog("voiceAlreadyActive");
+          let fsFlag = consumeSwiftVoiceFullscreen();
+          if (!fsFlag) {
+            try { fsFlag = !!Number(sessionStorage.getItem("muse-shortcut-fs") || 0); } catch (e) {}
+          }
+          if (fsFlag) {
+            window.dispatchEvent(new CustomEvent("muse-shortcut-expand-now"));
+          }
           finish(true);
           return;
         }
@@ -478,6 +538,11 @@
         if (!res.el && tries === 8) {
           const sample = res.visible.slice(0, 15).map(describeEl).join(" | ");
           diagLog("voiceScan route=" + location.pathname + " btns=" + (sample || "none"));
+          if (location.pathname !== "/" && !location.pathname.startsWith("/chat")) {
+            try { localStorage.setItem(VOICE_INTENT_KEY, String(Date.now())); } catch (e) {}
+            location.assign("/");
+            return;
+          }
         }
         if (res.el) {
           diagLog("voiceTap via=" + res.how + " el=" + describeEl(res.el));
@@ -524,24 +589,31 @@
       if (active) startVoiceWatch();
     };
 
+    const scheduleWarmChecks = () => {
+      checkVoiceIntent();
+      setTimeout(checkVoiceIntent, 150);
+      setTimeout(checkVoiceIntent, 450);
+      setTimeout(checkVoiceIntent, 1000);
+    };
+
     if (document.readyState === "loading") {
       document.addEventListener("DOMContentLoaded", checkVoiceIntent);
     } else {
       checkVoiceIntent();
     }
-    window.addEventListener("pageshow", checkVoiceIntent);
-    window.addEventListener("focus", checkVoiceIntent);
+    window.addEventListener("pageshow", scheduleWarmChecks);
+    window.addEventListener("focus", scheduleWarmChecks);
     document.addEventListener("visibilitychange", () => {
-      if (document.visibilityState === "visible") checkVoiceIntent();
+      if (document.visibilityState === "visible") scheduleWarmChecks();
     });
     window.addEventListener("hashchange", checkVoiceIntent);
-    // Warm-launch focus or async script readiness window (15s after load).
+    // Warm-launch focus or async script readiness window (9s after load).
     let voiceChecks = 0;
     const voiceBurst = setInterval(() => {
       voiceChecks += 1;
       checkVoiceIntent();
-      if (voiceChecks >= 15) clearInterval(voiceBurst);
-    }, 1000);
+      if (voiceChecks >= 30) clearInterval(voiceBurst);
+    }, 300);
   }
 
   if (isTopFrame && /(^|\.)muse\.ai$/.test(location.hostname)) {

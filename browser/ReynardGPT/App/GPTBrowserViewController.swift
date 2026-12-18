@@ -59,6 +59,7 @@ final class GPTBrowserViewController: UIViewController {
     /// initial page instead of the selected site.
     var launchDeepLinkURL: URL?
     private var pendingVoiceIntentDate: Date?
+    private var pendingShortcutFullscreenDate: Date?
     private var lastExternalOpen: (url: URL, date: Date)?
     private var lastNewWindowLoad: (url: URL, date: Date)?
     private var didLoadInitialURL = false
@@ -288,6 +289,7 @@ final class GPTBrowserViewController: UIViewController {
         let voiceLaunch = launchURL.map { GPTDeepLink.isVoiceDeepLink($0) } ?? false
         if voiceLaunch {
             pendingVoiceIntentDate = Date()
+            pendingShortcutFullscreenDate = Date()
         }
         let initialURL = ProcessInfo.processInfo.environment["REYNARD_UI_TEST_URL"]
             ?? launchSite?.url.absoluteString
@@ -532,9 +534,18 @@ final class GPTBrowserViewController: UIViewController {
         GPTSiteStore.select(site)
         if isVoice {
             pendingVoiceIntentDate = Date()
+            pendingShortcutFullscreenDate = Date()
         }
         if displayedPopupSession != nil {
             hideLoginPopup()
+        }
+        let isOnMuse = currentURL.host?.lowercased().hasSuffix("muse.ai") == true
+        let isOnFeed = currentURL.path.lowercased().hasPrefix("/feed")
+        if isVoice && isOnMuse && !isOnFeed {
+            // Already on Muse chat: avoid a multi-second full reload; JS consumes the flag on focus.
+            session.setActive(true)
+            session.setFocused(true)
+            return
         }
         switchToSite(site.url)
     }
@@ -1251,6 +1262,16 @@ extension GPTBrowserViewController: PromptDelegate {
                     pendingVoiceIntentDate = nil
                     let age = String(format: "%.1f", Date().timeIntervalSince(intentDate))
                     GPTMediaDiagnostics.record("voiceConsume=1 age=\(age)s")
+                    return .text("1")
+                }
+                return .text("0")
+            }
+            if request.message == "__GPT_VOICE_FS_CONSUME__" {
+                if let fsDate = pendingShortcutFullscreenDate,
+                   Date().timeIntervalSince(fsDate) <= 60 {
+                    pendingShortcutFullscreenDate = nil
+                    let age = String(format: "%.1f", Date().timeIntervalSince(fsDate))
+                    GPTMediaDiagnostics.record("voiceFsConsume=1 age=\(age)s")
                     return .text("1")
                 }
                 return .text("0")
