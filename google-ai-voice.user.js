@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Google AI 模式語音娃娃
 // @namespace    mandy.google-ai-voice
-// @version      1.3
+// @version      1.4
 // @description  在 Google AI 模式（udm=50）蓋上絨毛娃娃畫面：用鍵盤麥克風問問題，回答用語音念出來
 // @match        *://www.google.com/search*
 // @match        *://www.google.com.tw/search*
@@ -131,7 +131,7 @@
   var diag = { chars: 0, tts: '還沒念', err: '' };
   var lastDiagText = '';
   function showDiag() {
-    var t = 'v1.3｜抓到回答 ' + diag.chars + ' 字｜朗讀：' + diag.tts + (diag.err ? '｜錯誤：' + diag.err : '');
+    var t = 'v1.4｜抓到回答 ' + diag.chars + ' 字｜朗讀：' + diag.tts + (diag.err ? '｜錯誤：' + diag.err : '');
     if (t !== lastDiagText) { lastDiagText = t; diagEl.textContent = t; }
   }
   showDiag();
@@ -250,6 +250,7 @@
   var lastQuestion = '';
   var lastAnswer = '';
   var snapshotKey = '';   // 送出當下頁面文字（正規化），舊文字不念
+  var snapshotLines = null; // 送出當下可見文字行（後備比對用）
   var turnId = 0;         // 每題獨立，舊輪次的等待作廢
   var waiting = false;
   var waitStartedAt = 0;
@@ -261,10 +262,42 @@
   var checkScheduled = false;
   var observer = null;
 
+  // 只取可見文字：TreeWalker 走文字節點，跳過 script/style 等與隱藏祖先。
+  // 不用 innerText（全頁重排卡死），不用裸 textContent（會抓進程式碼/CSS/base64）。
+  var SKIP_TAGS = { SCRIPT: 1, STYLE: 1, NOSCRIPT: 1, TEMPLATE: 1, SVG: 1, IFRAME: 1, OBJECT: 1, EMBED: 1, LINK: 1, META: 1, TITLE: 1, HEAD: 1 };
+  function isHiddenEl(el) {
+    if (SKIP_TAGS[el.tagName]) return true;
+    if (el.hidden) return true;
+    if (el.getAttribute && el.getAttribute('aria-hidden') === 'true') return true;
+    var st = el.getAttribute && el.getAttribute('style');
+    if (st && /display\s*:\s*none|visibility\s*:\s*hidden/i.test(st)) return true;
+    return false;
+  }
   function visibleText(el) {
     if (!el) return '';
-    var t = (el.innerText || el.textContent || '').replace(/\s+\n/g, '\n').trim();
-    return t;
+    if (el.nodeType === 3) return el.nodeValue || '';
+    var parts = [], total = 0, nodes = 0;
+    var walker = document.createTreeWalker(el, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
+      acceptNode: function (node) {
+        if (node.nodeType === 1) {
+          if (node === overlay || overlay.contains(node)) return NodeFilter.FILTER_REJECT;
+          if (isHiddenEl(node)) return NodeFilter.FILTER_REJECT;
+          return NodeFilter.FILTER_SKIP;
+        }
+        return NodeFilter.FILTER_ACCEPT;
+      }
+    });
+    var n;
+    while ((n = walker.nextNode()) && total < 40000 && nodes < 20000) {
+      nodes++;
+      var v = (n.nodeValue || '').replace(/[ \t\u00a0]+/g, ' ');
+      if (!v.trim()) continue;
+      var parent = n.parentElement;
+      var block = parent && /^(P|DIV|LI|H[1-6]|TR|BLOCKQUOTE|SECTION|ARTICLE)$/.test(parent.tagName);
+      parts.push((block ? '\n' : ' ') + v.trim());
+      total += v.length;
+    }
+    return parts.join('').replace(/\n{2,}/g, '\n').trim();
   }
   function isBadBlock(t) {
     if (!t || t.length < 30) return true;
@@ -280,8 +313,19 @@
   // 把整頁文字剝成「最新一則回答本體」：以最新問題為界，只認問題之後的文字
   function normKey(t) { return (t || '').replace(/[\s？?。．.！!，,：:、；;「」『』（）()]/g, ''); }
 
-  function stripMarkers(t) {
+  function stripGarbage(t) {
     return t
+      .replace(/data:image\/[^\s'")]+/g, ' ')
+      .replace(/sn\._setImageSrc\([^)]*\)/g, ' ')
+      .replace(/[A-Za-z_$][\w$]*\._[A-Za-z]+\([^)]*\)/g, ' ')
+      .replace(/@supports[^{]*\{(?:[^{}]|\{[^{}]*\})*\}/g, ' ')
+      .replace(/@[a-z-]+[^{;]*\{[^}]*\}/gi, ' ')
+      .replace(/\.[A-Za-z][\w-]*\s*\{[^}]*\}/g, ' ')
+      .replace(/[A-Za-z0-9+/=_-]{80,}/g, ' ')
+      .replace(/轉錄中\.\.\.|新增檔案|工具並選取模型|麥克風停止|上傳圖片|傳送傳送|詢問相關資訊|我的廣告中心/g, ' ');
+  }
+  function stripMarkers(t) {
+    return stripGarbage(t)
       .replace(/\[[^\]]{0,24}(開始|結束)\]/g, '')          // [醒目顯示開始] 等
       .replace(/\[\d{1,2}\]/g, '')                            // 引用編號 [1]
       .replace(/顯示安全碼\s*[<>＜＞]*/g, '')
@@ -302,6 +346,9 @@
       if (m && m.index > 20) t = t.slice(0, m.index);
     }
     t = t.replace(/\n?(?:顯示安全碼|嘗試不使用個人化功能)[\s\S]*$/, '');
+    t = t.replace(/[（(]?資料依據[\s\S]*$/, '');
+    t = t.replace(/\n[^\n]*(?:Tel\s*[:：]|Fax\s*[:：]|電話\s*[:：]|傳真\s*[:：])[^\n]*(?:\n[\s\S]*)?$/, '');
+    t = t.replace(/\n[^\n]*附件下載[^\n]*(?:\n[\s\S]*)?$/, '');
     // 「如果你想進一步了解，我可以幫你：」之後是建議追問，不念
     t = t.replace(/\n?如果你想進一步了解[，,]?我可以幫你\s*[:：][\s\S]*$/, '');
     return t.trim();
@@ -394,9 +441,7 @@
   function pageMainText() {
     var main = document.querySelector('#search, #rso, div[role="main"], #main') || document.body;
     if (!main) return '';
-    // 用 textContent 不用 innerText：innerText 會強迫瀏覽器重排版面，
-    // 串流生成時每秒被呼叫很多次會把主執行緒塞滿、畫面卡死。
-    var t = (main.textContent || '').replace(/[ \t]+/g, ' ');
+    var t = visibleText(main);
     if (t.length > 30000) t = t.slice(-30000);
     return t;
   }
@@ -406,7 +451,16 @@
     var raw = pageMainText();
     lastRawTail = raw.slice(-400);
     var t = cleanAnswerText(raw, lastQuestion, snapshotKey);
+    if (t.length > 3000) { diag.err = '抓到 ' + t.length + ' 字太長，判定抓錯不念'; t = ''; }
     if (t.length >= 10) return t;
+    // 後備：問題回聲與送出文字不一致時，取送出後新增的可見文字行
+    if (snapshotLines && Date.now() - waitStartedAt > 8000) {
+      var fresh = raw.split('\n').map(function (x) { return x.trim(); })
+        .filter(function (x) { return x.length >= 4 && !snapshotLines[normKey(x)]; });
+      var ft = stripSourceCards(stripNavAndPrefixes(stripMarkers(fresh.join('\n')), lastQuestion));
+      ft = stripTailQuestion(ft, lastQuestion);
+      if (ft.length >= 10 && ft.length <= 3000 && !isBadBlock(ft)) return ft;
+    }
     // 放寬：區塊片段，但仍須通過問題為界/快照檢查（片段無問題字串會被擋，屬預期）
     var candidates = [];
     var selectors = ['[data-attrid="AIOverview"]', '[data-md]', '.ILfuVd', '#rso [data-attrid]', '#search [data-attrid]'];
@@ -421,7 +475,7 @@
       } catch (e) {}
     });
     var cleaned = candidates.map(function (x) { return cleanAnswerText(x, lastQuestion, snapshotKey); })
-      .filter(function (x) { return x.length >= 10; });
+      .filter(function (x) { return x.length >= 10 && x.length <= 3000; });
     if (!cleaned.length) return '';
     cleaned.sort(function (a, b) { return b.length - a.length; });
     return cleaned[0];
@@ -456,22 +510,23 @@
     if (myTurn !== turnId || !waiting) return;
     var now = Date.now();
     if (t && t !== lastAnswer) {
+      diag.err = '';
       diag.chars = t.length;
       showDiag();
       if (t !== stableText) {
         stableText = t;
         stableSince = now;
         setCaption(t);
-        setStatus('Google 回答中，等它寫完…');
-      } else if (!isGenerating() && now - stableSince >= 5000) {
-        // 文字連續穩定至少 5 秒且無生成中跡象，才判定完成（寧可多等）
+        setStatus('Google 回答中，等它寫完…（已等 ' + Math.round((now - waitStartedAt) / 1000) + ' 秒）');
+      } else if (!isGenerating() && now - stableSince >= 3000) {
+        // 文字連續穩定至少 3 秒且無生成中跡象，才判定完成
         finishWaiting(t);
         return;
       }
     } else if (!t) {
       diag.chars = 0;
       showDiag();
-      if (now - waitStartedAt > 30000) setStatus('還在等 Google 回答…（抓不到就按縮小看原頁）');
+      setStatus('等 Google 回答…（已等 ' + Math.round((now - waitStartedAt) / 1000) + ' 秒' + (now - waitStartedAt > 30000 ? '，抓不到就按縮小看原頁' : '') + '）');
     }
     if (now - waitStartedAt > 90000) {
       waiting = false;
@@ -548,7 +603,10 @@
     lastQuestion = q;
     lastAnswer = '';
     stableText = '';
-    snapshotKey = normKey(pageMainText().slice(-6000));
+    var snapRaw = pageMainText();
+    snapshotKey = normKey(snapRaw.slice(-6000));
+    snapshotLines = {};
+    snapRaw.split('\n').forEach(function (x) { var k = normKey(x.trim()); if (k) snapshotLines[k] = 1; });
     waiting = true;
     stopSpeaking('等回答');
     overlay.classList.add('gav-listening');
@@ -675,6 +733,7 @@
     turnId++;
     lastQuestion = pending || urlQ;
     snapshotKey = '';
+    snapshotLines = null;
     try { sessionStorage.removeItem('gav-pending'); } catch (e) {}
     waiting = true;
     overlay.classList.add('gav-listening');
