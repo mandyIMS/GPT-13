@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Google AI 模式語音娃娃
 // @namespace    mandy.google-ai-voice
-// @version      1.4
+// @version      1.5
 // @description  在 Google AI 模式（udm=50）蓋上絨毛娃娃畫面：用鍵盤麥克風問問題，回答用語音念出來
 // @match        *://www.google.com/search*
 // @match        *://www.google.com.tw/search*
@@ -128,10 +128,10 @@
   var startStopBtn = overlay.querySelector('#gav-startstop');
   var capBtn = overlay.querySelector('#gav-capbtn');
 
-  var diag = { chars: 0, tts: '還沒念', err: '' };
+  var diag = { chars: 0, tts: '還沒念', err: '', submit: '還沒送' };
   var lastDiagText = '';
   function showDiag() {
-    var t = 'v1.4｜抓到回答 ' + diag.chars + ' 字｜朗讀：' + diag.tts + (diag.err ? '｜錯誤：' + diag.err : '');
+    var t = 'v1.5｜送出：' + diag.submit + '｜抓到回答 ' + diag.chars + ' 字｜朗讀：' + diag.tts + (diag.err ? '｜錯誤：' + diag.err : '');
     if (t !== lastDiagText) { lastDiagText = t; diagEl.textContent = t; }
   }
   showDiag();
@@ -581,6 +581,7 @@
     var sels = [
       'textarea[name="q"]', 'input[name="q"]',
       'textarea[aria-label*="搜尋"]', 'textarea[placeholder*="問"]',
+      'textarea[placeholder*="提出問題"]',
       'div[contenteditable="true"][role="textbox"]'
     ];
     for (var i = 0; i < sels.length; i++) {
@@ -597,9 +598,86 @@
     var desc = Object.getOwnPropertyDescriptor(proto, 'value');
     if (desc && desc.set) desc.set.call(el, value); else el.value = value;
   }
+  function inputValue(el) {
+    return el.isContentEditable ? (el.textContent || '') : (el.value || '');
+  }
+  function fillGoogleInput(gi, q) {
+    gi.focus();
+    if (gi.isContentEditable) {
+      try {
+        var sel = window.getSelection();
+        sel.selectAllChildren(gi);
+        if (!document.execCommand('insertText', false, q)) gi.textContent = q;
+      } catch (e) { gi.textContent = q; }
+    } else {
+      setNativeValue(gi, q);
+    }
+    // 用 InputEvent 讓 Google 的框架知道值變了、啟用藍色送出鈕
+    try { gi.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: q })); }
+    catch (e) { gi.dispatchEvent(new Event('input', { bubbles: true })); }
+    gi.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+
+  var SEND_LABEL = /傳送|送出|提交|傳送訊息|Send|Submit/i;
+  var NOT_SEND_LABEL = /麥克風|語音|相機|圖片|新增|上傳|工具|檔案|清除|刪除|模型|停止/i;
+  function isUsableBtn(b) {
+    if (!b || overlay.contains(b)) return false;
+    if (b.disabled || b.getAttribute('aria-disabled') === 'true') return false;
+    if (b.offsetParent === null && b.getClientRects().length === 0) return false;
+    var label = (b.getAttribute('aria-label') || '') + ' ' + (b.title || '');
+    if (NOT_SEND_LABEL.test(label)) return false;
+    return true;
+  }
+  function findSubmitButton(gi) {
+    // 1) 輸入框同容器（往上找幾層，含 form）內、標籤像送出的按鈕
+    var scope = gi;
+    for (var depth = 0; depth < 6 && scope; depth++) {
+      scope = scope.parentElement;
+      if (!scope || scope === document.body) break;
+      var btns = scope.querySelectorAll('button, input[type="submit"], [role="button"]');
+      var fallback = null;
+      for (var i = 0; i < btns.length; i++) {
+        var b = btns[i];
+        if (!isUsableBtn(b)) continue;
+        var label = (b.getAttribute('aria-label') || '') + ' ' + (b.title || '') + ' ' + (b.value || '');
+        if (SEND_LABEL.test(label) || b.type === 'submit') return b;
+        fallback = b; // 容器內最後一顆可用按鈕，通常就是藍色上箭頭
+      }
+      // 容器夠大、裡面有按鈕但沒標籤命中時，用最後一顆（藍色箭頭在最右邊）
+      if (fallback && depth >= 1) return fallback;
+    }
+    // 2) 全頁找標籤像送出的按鈕
+    var all = document.querySelectorAll('button[aria-label], input[type="submit"]');
+    for (var j = 0; j < all.length; j++) {
+      if (!isUsableBtn(all[j])) continue;
+      var lab = (all[j].getAttribute('aria-label') || '') + ' ' + (all[j].value || '');
+      if (SEND_LABEL.test(lab)) return all[j];
+    }
+    return null;
+  }
+
+  // 送出成功的跡象：輸入框被清空、或頁面開始生成、或網址帶上問題
+  function looksSubmitted(gi, q) {
+    if (!inputValue(gi).trim()) return true;
+    if (isGenerating()) return true;
+    try {
+      var uq = new URLSearchParams(location.search).get('q');
+      if (uq && normKey(uq) === normKey(q)) return true;
+    } catch (e) {}
+    return false;
+  }
+  function pressEnter(gi) {
+    gi.focus();
+    ['keydown', 'keypress', 'keyup'].forEach(function (type) {
+      gi.dispatchEvent(new KeyboardEvent(type, {
+        key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true
+      }));
+    });
+  }
 
   function submitQuestion(q) {
     turnId++;
+    var myTurn = turnId;
     lastQuestion = q;
     lastAnswer = '';
     stableText = '';
@@ -614,49 +692,65 @@
     setCaption('你問：' + q);
     diag.chars = 0;
     diag.err = '';
+    diag.submit = '送出中';
     showDiag();
 
     var gi = findGoogleInput();
     if (!gi) {
       // 找不到輸入框：直接用網址帶問題（會重載頁面，腳本會再啟動並自動抓回答）
+      diag.submit = '網址送出';
+      showDiag();
       try { sessionStorage.setItem('gav-pending', q); } catch (e) {}
       location.href = location.pathname + '?udm=50&q=' + encodeURIComponent(q);
       return;
     }
-    gi.focus();
-    if (gi.isContentEditable) {
-      gi.textContent = q;
-    } else {
-      setNativeValue(gi, q);
-    }
-    gi.dispatchEvent(new Event('input', { bubbles: true }));
-    gi.dispatchEvent(new Event('change', { bubbles: true }));
-
+    fillGoogleInput(gi, q);
     startWatching();
 
-    setTimeout(function () {
-      var btn = null;
-      var btnSels = [
-        'button[aria-label*="送出"]', 'button[aria-label*="搜尋"]',
-        'button[aria-label*="Send"]', 'button[aria-label*="Search"]',
-        'button[type="submit"]', 'input[type="submit"]'
-      ];
-      for (var i = 0; i < btnSels.length && !btn; i++) {
-        var els = document.querySelectorAll(btnSels[i]);
-        for (var j = 0; j < els.length; j++) {
-          if (!overlay.contains(els[j]) && els[j].offsetParent !== null) { btn = els[j]; break; }
-        }
+    // 依序試三種送出方式，每種等一下看有沒有成功，成功就停
+    var attempts = [
+      { name: '按鈕', run: function () {
+          var btn = findSubmitButton(gi);
+          if (!btn) return false;
+          btn.click();
+          return true;
+        } },
+      { name: '表單', run: function () {
+          if (!gi.form) return false;
+          if (gi.form.requestSubmit) gi.form.requestSubmit(); else gi.form.submit();
+          return true;
+        } },
+      { name: 'Enter', run: function () { pressEnter(gi); return true; } }
+    ];
+    function tryAttempt(idx) {
+      if (myTurn !== turnId || !waiting) return;
+      if (idx >= attempts.length) {
+        diag.submit = '失敗';
+        showDiag();
+        setStatus('我按不動送出鍵。按「縮小看原頁」，手動按藍色箭頭送出，我會自己抓回答念給你聽');
+        return;
       }
-      if (btn) {
-        btn.click();
-      } else if (gi.form) {
-        if (gi.form.requestSubmit) gi.form.requestSubmit(); else gi.form.submit();
-      } else {
-        gi.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true }));
-        gi.dispatchEvent(new KeyboardEvent('keyup', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true }));
-      }
-      inputEl.blur();
-    }, 350);
+      // 等 Google 啟用送出鈕（第一種等 300ms，之後每種間隔 700ms 檢查）
+      setTimeout(function () {
+        if (myTurn !== turnId || !waiting) return;
+        if (looksSubmitted(gi, q) && idx > 0) return; // 前一種已成功
+        var did = false;
+        try { did = attempts[idx].run(); } catch (e) { did = false; }
+        if (!did) { tryAttempt(idx + 1); return; }
+        setTimeout(function () {
+          if (myTurn !== turnId || !waiting) return;
+          if (looksSubmitted(gi, q)) {
+            diag.submit = attempts[idx].name + '成功';
+            showDiag();
+            inputEl.blur();
+          } else {
+            tryAttempt(idx + 1);
+          }
+        }, 1000);
+      }, idx === 0 ? 300 : 0);
+    }
+    tryAttempt(0);
+    inputEl.blur();
   }
 
   var lastSendAt = 0;
