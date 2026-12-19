@@ -1,0 +1,322 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>絨毛娃娃角色預覽</title>
+<style>
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;padding:0;height:100%}
+  body{font-family:-apple-system,"PingFang TC","Microsoft JhengHei",sans-serif;background:#fbfaf6;color:#26313a;overflow:hidden}
+  #stage{position:fixed;inset:0;display:flex;align-items:flex-start;justify-content:center;padding-top:8dvh;background:radial-gradient(circle at 50% 36%,#ffffff 0%,#f7f3e8 62%,#efe9da 100%)}
+  #glow{position:absolute;top:12dvh;width:min(92vw,540px);aspect-ratio:1;border-radius:50%;background:radial-gradient(circle,rgba(190,228,205,.85) 0%,rgba(190,228,205,.32) 55%,rgba(190,228,205,0) 72%);opacity:.4;transition:opacity .4s}
+  body.listening #glow{opacity:1;animation:glowPulse 1.6s ease-in-out infinite}
+  @keyframes glowPulse{0%,100%{transform:scale(1)}50%{transform:scale(1.07)}}
+  #avatar{height:min(72dvh,118vw);position:relative}
+
+  .breathe{animation:breathe 3.6s ease-in-out infinite;transform-origin:50% 92%}
+  @keyframes breathe{0%,100%{transform:scale(1,1)}50%{transform:scale(1.01,1.02)}}
+  .blink{animation:blink 4.8s infinite;transform-origin:center;transform-box:fill-box}
+  @keyframes blink{0%,92%,100%{transform:scaleY(1)}95%{transform:scaleY(.08)}}
+
+  /* 零件關節 */
+  #face{transform-origin:200px 250px;transition:transform .5s ease}
+  #armL{transform-origin:104px 292px}
+  #armR{transform-origin:296px 292px}
+  #footL{transform-origin:152px 468px}
+  #footR{transform-origin:248px 468px}
+  #mouthOpen{transform-origin:center;transform-box:fill-box}
+  body.speaking #mouthArc{opacity:0}
+  body:not(.speaking) #mouthOpen{opacity:0}
+
+  body.speaking #armL{animation:waveL .62s ease-in-out infinite alternate}
+  body.speaking #armR{animation:waveR .62s ease-in-out infinite alternate}
+  body.speaking #footL{animation:tapL .44s ease-in-out infinite alternate}
+  body.speaking #footR{animation:tapR .44s ease-in-out infinite alternate}
+  body.speaking .bounce{animation:bounce .62s ease-in-out infinite alternate}
+  @keyframes waveL{from{transform:rotate(5deg)}to{transform:rotate(-26deg)}}
+  @keyframes waveR{from{transform:rotate(-5deg)}to{transform:rotate(26deg)}}
+  @keyframes tapL{from{transform:rotate(0deg)}to{transform:rotate(-7deg)}}
+  @keyframes tapR{from{transform:rotate(0deg)}to{transform:rotate(7deg)}}
+  @keyframes bounce{from{transform:translateY(0)}to{transform:translateY(-6px)}}
+
+  body.listening #face{transform:rotate(-5deg)}
+
+  #status{position:fixed;top:calc(12px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);z-index:5;background:rgba(255,255,255,.85);backdrop-filter:blur(8px);border-radius:18px;padding:8px 16px;font-size:15px;line-height:1.45;color:#4a565e;text-align:center;max-width:94vw}
+  #caption{position:fixed;left:50%;transform:translateX(-50%);width:min(88vw,420px);bottom:calc(104px + env(safe-area-inset-bottom));z-index:5;background:rgba(60,60,60,.82);color:#fff;border-radius:16px;padding:10px 14px;font-size:16px;line-height:1.45;text-align:center;display:none;max-height:18dvh;overflow-y:auto}
+  #controls{position:fixed;left:0;right:0;bottom:calc(26px + env(safe-area-inset-bottom));z-index:6;display:flex;justify-content:center;gap:12px;padding:0 16px}
+  .pill{border:none;cursor:pointer;font-family:inherit;font-size:19px;font-weight:600;color:#26313a;background:rgba(255,255,255,.92);border-radius:999px;padding:15px 30px;box-shadow:0 4px 18px rgba(90,80,60,.18)}
+  .pill:active{transform:scale(.97)}
+  .pill.primary{background:#2f9e6e;color:#fff}
+  .pill[disabled]{opacity:.45}
+  #note{position:fixed;left:0;right:0;bottom:calc(4px + env(safe-area-inset-bottom));text-align:center;font-size:12px;color:#9a958a;z-index:5}
+</style>
+</head>
+<body>
+<div id="stage">
+  <div id="glow"></div>
+  <svg id="avatar" viewBox="0 0 400 520" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="奶油色絨毛娃娃">
+    <defs>
+      <radialGradient id="fur" cx="50%" cy="34%" r="78%">
+        <stop offset="0%" stop-color="#f6ecdb"/>
+        <stop offset="55%" stop-color="#eee0c8"/>
+        <stop offset="100%" stop-color="#e2cfa9"/>
+      </radialGradient>
+      <radialGradient id="faceG" cx="50%" cy="42%" r="72%">
+        <stop offset="0%" stop-color="#fff6e3"/>
+        <stop offset="100%" stop-color="#fbe9c8"/>
+      </radialGradient>
+      <radialGradient id="blushG" cx="50%" cy="50%" r="50%">
+        <stop offset="0%" stop-color="#f7a8a8" stop-opacity=".75"/>
+        <stop offset="100%" stop-color="#f7a8a8" stop-opacity="0"/>
+      </radialGradient>
+      <filter id="soft" x="-8%" y="-8%" width="116%" height="116%">
+        <feGaussianBlur stdDeviation="2.2"/>
+      </filter>
+      <filter id="furTex" x="-5%" y="-5%" width="110%" height="110%">
+        <feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="2" result="n"/>
+        <feColorMatrix in="n" type="matrix" values="0 0 0 0 0.72  0 0 0 0 0.62  0 0 0 0 0.45  0 0 0 0.16 0"/>
+        <feComposite operator="in" in2="SourceGraphic"/>
+      </filter>
+    </defs>
+
+    <g class="bounce">
+      <g class="breathe">
+        <!-- 短腳 -->
+        <g id="footL">
+          <path d="M112 448 Q110 492 132 498 L182 498 Q196 498 194 478 L192 448 Z" fill="url(#fur)"/>
+          <path d="M112 448 Q110 492 132 498 L182 498 Q196 498 194 478 L192 448 Z" fill="#d9c49c" filter="url(#furTex)"/>
+        </g>
+        <g id="footR">
+          <path d="M208 448 L206 478 Q204 498 218 498 L268 498 Q290 492 288 448 Z" fill="url(#fur)"/>
+          <path d="M208 448 L206 478 Q204 498 218 498 L268 498 Q290 492 288 448 Z" fill="#d9c49c" filter="url(#furTex)"/>
+        </g>
+
+        <!-- 長手臂（垂兩側） -->
+        <g id="armL">
+          <path d="M108 282 Q58 330 48 402 Q44 448 74 452 Q102 455 112 408 Q122 356 122 306 Q122 282 108 282 Z" fill="url(#fur)"/>
+          <path d="M108 282 Q58 330 48 402 Q44 448 74 452 Q102 455 112 408 Q122 356 122 306 Q122 282 108 282 Z" fill="#d9c49c" filter="url(#furTex)"/>
+        </g>
+        <g id="armR">
+          <path d="M292 282 Q342 330 352 402 Q356 448 326 452 Q298 455 288 408 Q278 356 278 306 Q278 282 292 282 Z" fill="url(#fur)"/>
+          <path d="M292 282 Q342 330 352 402 Q356 448 326 452 Q298 455 288 408 Q278 356 278 306 Q278 282 292 282 Z" fill="#d9c49c" filter="url(#furTex)"/>
+        </g>
+
+        <!-- hood 連身身體：模糊底層做毛絨邊 -->
+        <path d="M200 28 Q298 28 306 150 Q310 220 318 300 Q330 420 268 462 Q200 486 132 462 Q70 420 82 300 Q90 220 94 150 Q102 28 200 28 Z" fill="#e8d7b8" filter="url(#soft)"/>
+        <path d="M200 28 Q298 28 306 150 Q310 220 318 300 Q330 420 268 462 Q200 486 132 462 Q70 420 82 300 Q90 220 94 150 Q102 28 200 28 Z" fill="url(#fur)"/>
+        <path d="M200 28 Q298 28 306 150 Q310 220 318 300 Q330 420 268 462 Q200 486 132 462 Q70 420 82 300 Q90 220 94 150 Q102 28 200 28 Z" fill="#d9c49c" filter="url(#furTex)"/>
+        <!-- 肚子柔光 -->
+        <ellipse cx="200" cy="372" rx="88" ry="76" fill="#fff8ea" opacity=".35" filter="url(#soft)"/>
+
+        <!-- 臉：淺奶油圓角方臉嵌在 hood 裡 -->
+        <g id="face">
+          <rect x="112" y="92" width="176" height="150" rx="58" fill="url(#faceG)"/>
+          <rect x="112" y="92" width="176" height="150" rx="58" fill="none" stroke="#e0cda6" stroke-width="3" opacity=".7"/>
+          <!-- 粉腮紅 -->
+          <ellipse cx="146" cy="188" rx="24" ry="16" fill="url(#blushG)"/>
+          <ellipse cx="254" cy="188" rx="24" ry="16" fill="url(#blushG)"/>
+          <!-- 黑圓眼 -->
+          <g class="blink">
+            <circle cx="158" cy="166" r="11" fill="#1c1a18"/>
+            <circle cx="162" cy="161" r="3.5" fill="#fff"/>
+          </g>
+          <g class="blink">
+            <circle cx="242" cy="166" r="11" fill="#1c1a18"/>
+            <circle cx="246" cy="161" r="3.5" fill="#fff"/>
+          </g>
+          <!-- 小弧線嘴（待機） -->
+          <path id="mouthArc" d="M186 186 Q200 198 214 186" fill="none" stroke="#2b2622" stroke-width="4" stroke-linecap="round"/>
+          <!-- 張嘴（講話，JS 控制開合） -->
+          <g id="mouthOpen">
+            <ellipse cx="200" cy="192" rx="13" ry="11" fill="#8a4a42"/>
+            <ellipse cx="200" cy="198" rx="7.5" ry="4.5" fill="#f2a0a8"/>
+          </g>
+        </g>
+      </g>
+    </g>
+  </svg>
+</div>
+
+<div id="status">待機中</div>
+<div id="caption"></div>
+<div id="controls">
+  <button class="pill primary" id="speakBtn">試講話</button>
+  <button class="pill" id="listenBtn">試聆聽</button>
+</div>
+<div id="note">自做角色預覽，照官網絨毛娃娃樣子重畫，非官方動畫</div>
+
+<script>
+(function () {
+  'use strict';
+  var speakBtn = document.getElementById('speakBtn');
+  var listenBtn = document.getElementById('listenBtn');
+  var statusEl = document.getElementById('status');
+  var captionEl = document.getElementById('caption');
+  var mouth = document.getElementById('mouthOpen');
+  var LINE = '你好，我是絨毛娃娃。你講話的時候我會歪著頭聽，我講話的時候嘴巴、手和腳都會動喔。';
+
+  var speaking = false;
+  var mouthTimer = null;
+  var stopTimer = null;
+  var startCheckTimer = null;
+  var diag = '';
+
+  function setStatus(main) {
+    statusEl.textContent = diag ? main + '｜' + diag : main;
+  }
+  function setMouth(open) {
+    mouth.style.transform = 'scaleY(' + open.toFixed(3) + ')';
+  }
+  setMouth(0.15);
+
+  function startMouth() {
+    var level = 0.2;
+    mouthTimer = setInterval(function () {
+      var target = Math.random() < 0.14 ? 0.15 : 0.35 + Math.random() * 0.65;
+      level += (target - level) * 0.55;
+      setMouth(level);
+    }, 90);
+  }
+  function stopMouth() {
+    if (mouthTimer) { clearInterval(mouthTimer); mouthTimer = null; }
+    setMouth(0.15);
+  }
+
+  // WebAudio 提示音：證明手機音訊通路是通的
+  function beep() {
+    try {
+      var AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return false;
+      var ctx = new AC();
+      if (ctx.resume) ctx.resume();
+      var osc = ctx.createOscillator();
+      var gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.value = 880;
+      gain.gain.setValueAtTime(0.0001, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.25, ctx.currentTime + 0.03);
+      gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.45);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start();
+      osc.stop(ctx.currentTime + 0.5);
+      return true;
+    } catch (e) { return false; }
+  }
+
+  function endSpeaking() {
+    if (!speaking) return;
+    speaking = false;
+    if (stopTimer) { clearTimeout(stopTimer); stopTimer = null; }
+    if (startCheckTimer) { clearTimeout(startCheckTimer); startCheckTimer = null; }
+    stopMouth();
+    document.body.classList.remove('speaking');
+    setStatus('待機中');
+    speakBtn.disabled = false;
+    listenBtn.disabled = false;
+    setTimeout(function () { captionEl.style.display = 'none'; }, 1500);
+  }
+
+  speakBtn.addEventListener('click', function () {
+    if (speaking) return;
+    document.body.classList.remove('listening');
+    listenBtn.textContent = '試聆聽';
+    speaking = true;
+    speakBtn.disabled = true;
+    listenBtn.disabled = true;
+    captionEl.textContent = LINE;
+    captionEl.style.display = 'block';
+    document.body.classList.add('speaking');
+    startMouth();
+
+    var hasSynth = ('speechSynthesis' in window) && ('SpeechSynthesisUtterance' in window);
+    var voices = [];
+    if (hasSynth) {
+      try { voices = window.speechSynthesis.getVoices() || []; } catch (e) { voices = []; }
+    }
+    diag = '語音支援：' + (hasSynth ? '有' : '沒有') + '，聲音數量：' + voices.length;
+
+    if (!hasSynth) {
+      var ok = beep();
+      diag += '，提示音：' + (ok ? '已播' : '播不出');
+      setStatus('這個瀏覽器沒有內建念字聲音，先播一聲提示音');
+      captionEl.textContent = '這個瀏覽器沒有內建念字聲音，所以聽不到講話。剛剛的提示音有聽到，就表示手機聲音是通的，之後正式版會用別的方法出聲。';
+      stopTimer = setTimeout(endSpeaking, 5000);
+      return;
+    }
+
+    setStatus('準備講話');
+    try { window.speechSynthesis.cancel(); } catch (e) {}
+    try { if (window.speechSynthesis.resume) window.speechSynthesis.resume(); } catch (e) {}
+
+    var u = new SpeechSynthesisUtterance(LINE);
+    u.lang = 'zh-TW';
+    u.rate = 0.95;
+    u.volume = 1;
+    for (var i = 0; i < voices.length; i++) {
+      if (voices[i].lang && voices[i].lang.replace('_', '-').indexOf('zh-TW') === 0) { u.voice = voices[i]; break; }
+    }
+    var started = false;
+    u.onstart = function () {
+      started = true;
+      if (startCheckTimer) { clearTimeout(startCheckTimer); startCheckTimer = null; }
+      diag += '，已開始出聲';
+      setStatus('講話中');
+    };
+    u.onend = function () {
+      diag += '，講完了';
+      endSpeaking();
+    };
+    u.onerror = function (ev) {
+      diag += '，出錯：' + (ev && ev.error ? ev.error : '不明');
+      var ok = beep();
+      diag += '，提示音：' + (ok ? '已播' : '播不出');
+      setStatus('念字聲音出問題，先播一聲提示音');
+      captionEl.textContent = '瀏覽器念字聲音出問題了。剛剛的提示音有聽到，就表示手機聲音是通的，之後正式版會用別的方法出聲。';
+      stopTimer = setTimeout(endSpeaking, 4000);
+    };
+    window.speechSynthesis.speak(u);
+
+    // 1.8 秒還沒開始出聲：多半是這個瀏覽器念不出來，播提示音證明音訊通路
+    startCheckTimer = setTimeout(function () {
+      if (!started && speaking) {
+        var ok = beep();
+        diag += '，等不到出聲，提示音：' + (ok ? '已播' : '播不出');
+        setStatus('等不到念字聲音，先播一聲提示音');
+        captionEl.textContent = '這個瀏覽器的念字聲音沒有出來。剛剛的提示音有聽到，就表示手機聲音是通的，之後正式版會用別的方法出聲。';
+      }
+    }, 1800);
+
+    stopTimer = setTimeout(endSpeaking, Math.max(7000, LINE.length * 340));
+  });
+
+  // 有些瀏覽器聲音清單晚一點才載入，更新診斷數字
+  if ('speechSynthesis' in window && window.speechSynthesis.addEventListener) {
+    window.speechSynthesis.addEventListener('voiceschanged', function () {
+      if (speaking) {
+        var n = 0;
+        try { n = (window.speechSynthesis.getVoices() || []).length; } catch (e) {}
+        diag = diag.replace(/聲音數量：\d+/, '聲音數量：' + n);
+        setStatus(statusEl.textContent.split('｜')[0]);
+      }
+    });
+  }
+
+  listenBtn.addEventListener('click', function () {
+    if (speaking) return;
+    var on = document.body.classList.toggle('listening');
+    diag = '';
+    setStatus(on ? '聆聽中（模擬）' : '待機中');
+    listenBtn.textContent = on ? '停止聆聽' : '試聆聽';
+    if (on) {
+      captionEl.textContent = '你說：……';
+      captionEl.style.display = 'block';
+    } else {
+      captionEl.style.display = 'none';
+    }
+  });
+})();
+</script>
+</body>
+</html>
