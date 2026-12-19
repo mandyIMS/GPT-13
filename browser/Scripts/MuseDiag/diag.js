@@ -38,10 +38,13 @@
     if (posterTimer) { clearTimeout(posterTimer); posterTimer = null; }
     document.querySelectorAll(".muse-poster-curtain").forEach((el) => el.remove());
   };
-  const showPosterCurtain = () => {
+  const showPosterCurtain = (timeoutMs) => {
+    if (location.pathname.startsWith("/feed")) return;
     let poster = "";
     try { poster = localStorage.getItem(POSTER_KEY) || ""; } catch (e) {}
     if (!poster) return;
+    if (posterTimer) clearTimeout(posterTimer);
+    posterTimer = setTimeout(hidePosterCurtain, timeoutMs || 15000);
     if (document.querySelector(".muse-voice-overlay") || document.querySelector(".muse-poster-curtain")) return;
     const mount = () => {
       if (!document.body || document.querySelector(".muse-voice-overlay") || document.querySelector(".muse-poster-curtain")) return;
@@ -77,8 +80,6 @@
     };
     if (document.body) mount();
     else document.addEventListener("DOMContentLoaded", mount, { once: true });
-    if (posterTimer) clearTimeout(posterTimer);
-    posterTimer = setTimeout(hidePosterCurtain, 7000);
   };
 
   let activeSetup = false;
@@ -205,12 +206,13 @@
         if (overlay && overlay.contains(d)) return;
         if (bar.contains(d)) return;
         if (d.classList && (d.classList.contains("muse-shortcut-veil") || d.classList.contains("muse-poster-curtain"))) return;
-        if (d.children.length > 4) return;
+        if (d.children.length > 12) return;
+        if (d.scrollHeight > d.clientHeight + 60 && d.children.length > 4) return;
         const t = (d.textContent || "").trim();
-        if (t.length < 2 || t.length > 2500) return;
+        if (t.length < 2 || t.length > 6000) return;
         const r = d.getBoundingClientRect();
-        if (r.width < 60 || r.height < 16 || r.height > 1500) return;
-        if (r.top < 90 || r.bottom > window.innerHeight - 60) return;
+        if (r.width < 60 || r.height < 16 || r.height > 5000) return;
+        if (r.bottom < 85 || r.top > window.innerHeight - 135) return;
         if (initialTexts.get(d) === t) return;
         best = t;
       });
@@ -219,16 +221,131 @@
 
     function snapshotInitial() {
       document.querySelectorAll("div").forEach((d) => {
-        if (d.children.length > 4) return;
+        if (d.children.length > 12) return;
         const t = (d.textContent || "").trim();
-        if (t.length >= 2 && t.length <= 2500) initialTexts.set(d, t);
+        if (t.length >= 2 && t.length <= 6000) initialTexts.set(d, t);
       });
     }
     snapshotInitial();
 
+    // Opening echo guard (Option A): auto-mute during Muse's initial greeting, then unmute.
+    let openingMuteAttempted = false;
+    let weMutedOpening = false;
+    let userTouchedMic = false;
+    let syntheticMicTap = false;
+    let mutedAt = 0;
+    let trackedMicBtn = null;
+    let firstGreetingSeenAt = 0;
+    let lastGreetingChangeAt = 0;
+    let lastObservedGreeting = "";
+
+    const findMicButtonIn = (ctrlRoot) => {
+      if (!ctrlRoot) return null;
+      const btns = Array.from(ctrlRoot.querySelectorAll("button, [role=button]"));
+      if (!btns.length) return null;
+      const byLabel = btns.find((b) => {
+        const lbl = [
+          b.getAttribute("aria-label") || "",
+          b.getAttribute("title") || "",
+          b.getAttribute("data-testid") || "",
+        ].join(" ");
+        if (/掛斷|挂断|結束|结束|hang|end|leave|揚聲器|扬声器|擴音|扩音|speaker|volume/i.test(lbl)) {
+          return false;
+        }
+        return /麥克風|麦克风|靜音|静音|mic|mute/i.test(lbl);
+      });
+      if (byLabel) return byLabel;
+      if (btns.length === 3) {
+        btns.sort((a, b) => a.getBoundingClientRect().left - b.getBoundingClientRect().left);
+        return btns[1];
+      }
+      return null;
+    };
+
+    const isMicButtonMuted = (b) => {
+      if (!b) return false;
+      if (b.getAttribute("aria-pressed") === "true") return true;
+      const lbl = [b.getAttribute("aria-label") || "", b.getAttribute("title") || ""].join(" ");
+      return /解除靜音|解除静音|取消靜音|取消静音|unmute|muted/i.test(lbl);
+    };
+
+    const tapMicButton = (b) => {
+      if (!b || !document.body.contains(b)) return false;
+      try {
+        syntheticMicTap = true;
+        ["pointerdown", "mousedown", "pointerup", "mouseup"].forEach((evt) => {
+          b.dispatchEvent(new MouseEvent(evt, { bubbles: true, cancelable: true, view: window }));
+        });
+        b.click();
+        return true;
+      } catch (e) {
+        return false;
+      } finally {
+        syntheticMicTap = false;
+      }
+    };
+
+    const onMicUserTouch = () => {
+      if (!syntheticMicTap) {
+        userTouchedMic = true;
+        weMutedOpening = false;
+      }
+    };
+
+    const tryEnableOpeningMute = () => {
+      if (openingMuteAttempted || userTouchedMic) return;
+      if (!controls) {
+        controls = findControls(video);
+        if (controls) save(controls);
+      }
+      const btn = findMicButtonIn(controls);
+      if (!btn) return;
+      openingMuteAttempted = true;
+      trackedMicBtn = btn;
+      btn.addEventListener("pointerdown", onMicUserTouch, true);
+      btn.addEventListener("click", onMicUserTouch, true);
+      if (isMicButtonMuted(btn)) return;
+      if (tapMicButton(btn)) {
+        weMutedOpening = true;
+        mutedAt = Date.now();
+        diagLog("openingMicMute on");
+      }
+    };
+
+    const releaseOpeningMute = (reason) => {
+      if (!weMutedOpening || userTouchedMic) {
+        weMutedOpening = false;
+        return;
+      }
+      const btn = (trackedMicBtn && document.body.contains(trackedMicBtn))
+        ? trackedMicBtn
+        : findMicButtonIn(controls);
+      if (btn && btn.getAttribute("aria-pressed") !== "false") {
+        tapMicButton(btn);
+        diagLog("openingMicMute off reason=" + reason);
+      }
+      weMutedOpening = false;
+    };
+
+    tryEnableOpeningMute();
+
     const captionTimer = setInterval(() => {
-      if (!overlay) return;
+      tryEnableOpeningMute();
       const t = newestChatText();
+      if (t && t !== lastObservedGreeting) {
+        if (!firstGreetingSeenAt) firstGreetingSeenAt = Date.now();
+        lastObservedGreeting = t;
+        lastGreetingChangeAt = Date.now();
+      }
+      if (weMutedOpening) {
+        const now = Date.now();
+        if (firstGreetingSeenAt && now - lastGreetingChangeAt >= 1100 && now - mutedAt >= 1500) {
+          releaseOpeningMute("greetingDone");
+        } else if (now - mutedAt >= 6000) {
+          releaseOpeningMute("timeout6s");
+        }
+      }
+      if (!overlay) return;
       if (t && t !== lastText) {
         lastText = t;
         captionBox.textContent = t;
@@ -474,6 +591,10 @@
       if (autoExpandDelayTimer) clearTimeout(autoExpandDelayTimer);
       clearInterval(placeTimer);
       clearInterval(captionTimer);
+      if (trackedMicBtn) {
+        trackedMicBtn.removeEventListener("pointerdown", onMicUserTouch, true);
+        trackedMicBtn.removeEventListener("click", onMicUserTouch, true);
+      }
       window.removeEventListener("muse-shortcut-expand-now", onShortcutExpandNow);
       ["loadedmetadata", "loadeddata", "canplay"].forEach((evt) => {
         video.removeEventListener(evt, keepPlaying);
@@ -565,7 +686,7 @@
       (b.textContent || "").replace(/\s+/g, " ").trim().slice(0, 40),
     ].join(" ").trim();
 
-    const EXCLUDED_BTN_RE = /更多|选项|選項|menu|more|设置|設定|setting|关闭|關閉|close|搜索|搜尋|search|返回|back|分享|share|头像|頭像|profile|login|登录|登入|新建|new chat|语音输入|語音輸入|输入|輸入|录音|錄音|dictate|消息|message/i;
+    const EXCLUDED_BTN_RE = /更多|选项|選項|邀请|邀請|invite|menu|more|设置|設定|setting|关闭|關閉|close|搜索|搜尋|search|返回|back|分享|share|头像|頭像|profile|login|登录|登入|新建|new chat|语音输入|語音輸入|输入|輸入|录音|錄音|dictate|消息|message/i;
     const CALL_BTN_RE = /通話|通话|電話|电话|連麥|连麦|語聊|语聊|語音通話|语音通话|視頻通話|視訊通話|\bcall\b|\bphone\b|voice[\s_-]?call|audio[\s_-]?call/i;
 
     const findVoiceButton = (allowPositionalFallback) => {
@@ -646,7 +767,7 @@
           return;
         }
 
-        const res = findVoiceButton(tries >= 18);
+        const res = findVoiceButton(tries >= 28);
         if (!res.el && tries === 8) {
           const sample = res.visible.slice(0, 15).map(describeEl).join(" | ");
           diagLog("voiceScan route=" + location.pathname + " btns=" + (sample || "none"));
@@ -658,7 +779,7 @@
         }
         if (res.el) {
           diagLog("voiceTap via=" + res.how + " el=" + describeEl(res.el));
-          showPosterCurtain();
+          showPosterCurtain(12000);
           try {
             ["pointerdown", "mousedown", "pointerup", "mouseup"].forEach((evt) => {
               res.el.dispatchEvent(new MouseEvent(evt, { bubbles: true, cancelable: true, view: window }));

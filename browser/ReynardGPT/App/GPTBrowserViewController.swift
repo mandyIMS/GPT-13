@@ -1256,7 +1256,10 @@ extension GPTBrowserViewController: PromptDelegate {
                 return .text("ok")
             }
             if request.message == "__GPT_VOICE_CONSUME__" {
-                if let intentDate = pendingVoiceIntentDate,
+                let onMuseChat = currentURL.host?.lowercased().hasSuffix("muse.ai") == true
+                    && !currentURL.path.lowercased().hasPrefix("/feed")
+                if onMuseChat,
+                   let intentDate = pendingVoiceIntentDate,
                    Date().timeIntervalSince(intentDate) <= 60 {
                     pendingVoiceIntentDate = nil
                     let age = String(format: "%.1f", Date().timeIntervalSince(intentDate))
