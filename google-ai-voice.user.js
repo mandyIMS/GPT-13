@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Google AI 模式語音娃娃
 // @namespace    mandy.google-ai-voice
-// @version      1.2
+// @version      1.3
 // @description  在 Google AI 模式（udm=50）蓋上絨毛娃娃畫面：用鍵盤麥克風問問題，回答用語音念出來
 // @match        *://www.google.com/search*
 // @match        *://www.google.com.tw/search*
@@ -129,12 +129,14 @@
   var capBtn = overlay.querySelector('#gav-capbtn');
 
   var diag = { chars: 0, tts: '還沒念', err: '' };
+  var lastDiagText = '';
   function showDiag() {
-    diagEl.textContent = '抓到回答 ' + diag.chars + ' 字｜朗讀：' + diag.tts + (diag.err ? '｜錯誤：' + diag.err : '');
+    var t = 'v1.3｜抓到回答 ' + diag.chars + ' 字｜朗讀：' + diag.tts + (diag.err ? '｜錯誤：' + diag.err : '');
+    if (t !== lastDiagText) { lastDiagText = t; diagEl.textContent = t; }
   }
   showDiag();
-  function setStatus(t) { statusEl.textContent = t; }
-  function setCaption(t) { captionEl.textContent = t; captionEl.scrollTop = 0; }
+  function setStatus(t) { if (statusEl.textContent !== t) statusEl.textContent = t; }
+  function setCaption(t) { if (captionEl.textContent !== t) { captionEl.textContent = t; captionEl.scrollTop = 0; } }
 
   // ---------- 嘴巴動畫 ----------
   var mouthTimer = null;
@@ -254,6 +256,9 @@
   var stableText = '';
   var stableSince = 0;
   var pollTimer = null;
+  var lastRawTail = '';
+  var lastCheckAt = 0;
+  var checkScheduled = false;
   var observer = null;
 
   function visibleText(el) {
@@ -389,13 +394,17 @@
   function pageMainText() {
     var main = document.querySelector('#search, #rso, div[role="main"], #main') || document.body;
     if (!main) return '';
-    var cloneText = visibleText(main);
-    return cloneText;
+    // 用 textContent 不用 innerText：innerText 會強迫瀏覽器重排版面，
+    // 串流生成時每秒被呼叫很多次會把主執行緒塞滿、畫面卡死。
+    var t = (main.textContent || '').replace(/[ \t]+/g, ' ');
+    if (t.length > 30000) t = t.slice(-30000);
+    return t;
   }
 
   function extractAnswer() {
     // 主策略：整頁主區塊文字，以最新問題為界切（cleanAnswerText 內處理）
     var raw = pageMainText();
+    lastRawTail = raw.slice(-400);
     var t = cleanAnswerText(raw, lastQuestion, snapshotKey);
     if (t.length >= 10) return t;
     // 放寬：區塊片段，但仍須通過問題為界/快照檢查（片段無問題字串會被擋，屬預期）
@@ -426,14 +435,22 @@
       var label = btns[i].getAttribute('aria-label') || '';
       if (/停止(生成|回答|回覆)|Stop generating/i.test(label)) return true;
     }
-    var raw = pageMainText();
-    var tail = raw.slice(-400);
+    var tail = lastRawTail;
     if (/(思考中|生成中|正在生成|正在思考|載入中)\s*[.…]*\s*$/.test(tail.trim())) return true;
     return false;
   }
 
   function checkAnswer() {
     if (!waiting) return;
+    var nowMs = Date.now();
+    if (nowMs - lastCheckAt < 400) {
+      if (!checkScheduled) {
+        checkScheduled = true;
+        setTimeout(function () { checkScheduled = false; checkAnswer(); }, 420);
+      }
+      return;
+    }
+    lastCheckAt = nowMs;
     var myTurn = turnId;
     var t = extractAnswer();
     if (myTurn !== turnId || !waiting) return;
@@ -490,7 +507,12 @@
     waitStartedAt = Date.now();
     pollTimer = setInterval(checkAnswer, 500);
     try {
-      observer = new MutationObserver(function () { checkAnswer(); });
+      observer = new MutationObserver(function (muts) {
+        // 自己 overlay 的文字變化不算，否則會自己觸發自己、無限忙碌卡死
+        for (var i = 0; i < muts.length; i++) {
+          if (!overlay.contains(muts[i].target)) { checkAnswer(); return; }
+        }
+      });
       observer.observe(document.body, { childList: true, subtree: true, characterData: true });
     } catch (e) { observer = null; }
   }
@@ -526,7 +548,7 @@
     lastQuestion = q;
     lastAnswer = '';
     stableText = '';
-    snapshotKey = normKey(pageMainText());
+    snapshotKey = normKey(pageMainText().slice(-6000));
     waiting = true;
     stopSpeaking('等回答');
     overlay.classList.add('gav-listening');
@@ -579,20 +601,47 @@
     }, 350);
   }
 
-  overlay.querySelector('#gav-send').addEventListener('click', function () {
+  var lastSendAt = 0;
+  function doSend() {
+    var nowMs = Date.now();
+    if (nowMs - lastSendAt < 800) return; // touch+click 重複觸發只送一次
     var q = inputEl.value.trim();
     if (!q) { setStatus('先點輸入框，用鍵盤麥克風說話'); inputEl.focus(); return; }
+    lastSendAt = nowMs;
     inputEl.value = '';
-    submitQuestion(q);
+    inputEl.blur(); // 先收鍵盤，避免 iOS Gecko 把點擊吃掉
+    setStatus('已送出，等 Google 回答…');
+    setCaption('你問：' + q);
+    // 讓畫面先更新、鍵盤先收，再做送出與抓取的較重工作
+    setTimeout(function () { submitQuestion(q); }, 60);
+  }
+  var sendBtn = overlay.querySelector('#gav-send');
+  ['touchend', 'pointerup', 'click'].forEach(function (ev) {
+    sendBtn.addEventListener(ev, function (e) {
+      e.preventDefault();
+      e.stopPropagation();
+      doSend();
+    }, { passive: false });
   });
   inputEl.addEventListener('keydown', function (e) {
-    if (e.key === 'Enter') overlay.querySelector('#gav-send').click();
+    if (e.key === 'Enter' || e.keyCode === 13) { e.preventDefault(); doSend(); }
   });
   inputEl.addEventListener('focus', function () { overlay.classList.add('gav-listening'); });
   inputEl.addEventListener('blur', function () { if (!waiting) overlay.classList.remove('gav-listening'); });
 
   // ---------- 按鈕 ----------
-  startStopBtn.addEventListener('click', function () {
+  function bindTap(el, fn) {
+    var last = 0;
+    ['touchend', 'pointerup', 'click'].forEach(function (ev) {
+      el.addEventListener(ev, function (e) {
+        e.preventDefault(); e.stopPropagation();
+        var n = Date.now();
+        if (n - last < 600) return;
+        last = n; fn();
+      }, { passive: false });
+    });
+  }
+  bindTap(startStopBtn, function () {
     if (playing || waiting) {
       waiting = false;
       stopWatching();
@@ -604,16 +653,16 @@
       setStatus('點輸入框，按鍵盤的麥克風說話');
     }
   });
-  capBtn.addEventListener('click', function () {
+  bindTap(capBtn, function () {
     var show = captionEl.style.display === 'none';
     captionEl.style.display = show ? 'block' : 'none';
     capBtn.textContent = show ? '字幕關' : '字幕開';
   });
-  overlay.querySelector('#gav-shrink').addEventListener('click', function () {
+  bindTap(overlay.querySelector('#gav-shrink'), function () {
     overlay.style.display = 'none';
     restoreBtn.style.display = 'block';
   });
-  restoreBtn.addEventListener('click', function () {
+  bindTap(restoreBtn, function () {
     overlay.style.display = 'block';
     restoreBtn.style.display = 'none';
   });
