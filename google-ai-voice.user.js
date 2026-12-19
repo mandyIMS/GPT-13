@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Google AI 模式語音娃娃
 // @namespace    mandy.google-ai-voice
-// @version      1.0.0
+// @version      1.1
 // @description  在 Google AI 模式（udm=50）蓋上絨毛娃娃畫面：用鍵盤麥克風問問題，回答用語音念出來
 // @match        *://www.google.com/search*
 // @match        *://www.google.com.tw/search*
@@ -246,6 +246,8 @@
   // ---------- 抓 Google AI 回答 ----------
   var lastQuestion = '';
   var lastAnswer = '';
+  var spokenText = '';
+  try { spokenText = sessionStorage.getItem('gav-spoken') || ''; } catch (e) {}
   var waiting = false;
   var waitStartedAt = 0;
   var stableText = '';
@@ -268,6 +270,85 @@
     return false;
   }
 
+  // === clean-answer-start ===
+  // 把整頁文字剝成「最新一則回答本體」：去導覽列、去前綴、去問題回聲、只留沒念過的新增部分
+  function stripNavAndPrefixes(t, q) {
+    var labels = ['AI 模式', 'AI模式', '全部', '圖片', '影片', '新聞', '地圖', '購物', '書籍', '航班', '財經', '地點', '影片搜尋'];
+    var changed = true;
+    var guard = 0;
+    while (changed && guard++ < 40) {
+      changed = false;
+      t = t.replace(/^\s+/, '');
+      for (var i = 0; i < labels.length; i++) {
+        if (t.indexOf(labels[i]) === 0) {
+          // 標籤後面要接著空白、另一個標籤或「對話」，才當導覽列剝，避免誤剝回答開頭
+          var rest = t.slice(labels[i].length);
+          if (/^[\s|｜]/.test(rest) || labels.some(function (l) { return rest.indexOf(l) === 0; }) || /^對話/.test(rest)) {
+            t = rest.replace(/^[\s|｜]+/, '');
+            changed = true;
+            break;
+          }
+        }
+      }
+      var m;
+      if ((m = t.match(/^(?:AI\s*模式)?對話\s*[:：]\s*/))) { t = t.slice(m[0].length); changed = true; }
+      // 開頭不遠處有「針對「問題」的回覆」，它之前都是問題回聲，整段切掉
+      if ((m = t.match(/^.{0,60}?AI\s*模式針對「[^」]*」的回覆\s*[:：]?\s*/))) { t = t.slice(m[0].length); changed = true; }
+      if ((m = t.match(/^AI\s*模式針對「[^」]*」的回覆\s*[:：]?\s*/))) { t = t.slice(m[0].length); changed = true; }
+      if ((m = t.match(/^針對「[^」]*」的回覆\s*[:：]?\s*/))) { t = t.slice(m[0].length); changed = true; }
+      if (q && t.indexOf(q) === 0) {
+        var afterQ = t.slice(q.length);
+        // 問題回聲後面接空白、標點或前綴字樣才剝
+        if (/^[\s:：，,。]/.test(afterQ) || /^AI\s*模式/.test(afterQ) || afterQ === '') {
+          t = afterQ.replace(/^[\s:：，,。]+/, '');
+          changed = true;
+        }
+      }
+    }
+    return t.trim();
+  }
+
+  function stripTailQuestion(t, q) {
+    if (!q) return t;
+    var core = t.replace(/[\s？?。．.！!]+$/, '');
+    var qCore = q.replace(/[\s？?。．.！!]+$/, '');
+    if (qCore && core.length > qCore.length && core.slice(-qCore.length) === qCore) {
+      return core.slice(0, -qCore.length).replace(/[\s:：，,。]+$/, '').trim();
+    }
+    return t;
+  }
+
+  function cleanAnswerText(raw, q, spoken) {
+    if (!raw) return '';
+    var t = raw.replace(/[ \t]+/g, ' ').replace(/\n{2,}/g, '\n').trim();
+    t = stripNavAndPrefixes(t, q);
+    // 多輪：已念過的舊回答若在開頭或中段，只取它之後的新增部分
+    if (spoken) {
+      var sp = spoken.replace(/[ \t]+/g, ' ').trim();
+      if (sp && t.indexOf(sp) === 0) {
+        t = t.slice(sp.length);
+      } else if (sp && t.indexOf(sp) > 0) {
+        t = t.slice(t.indexOf(sp) + sp.length);
+      }
+      t = stripNavAndPrefixes(t.replace(/^[\s:：，,。]+/, ''), q);
+    }
+    // 以剛送出的問題為界：問題之後若有夠長的文字，那就是最新回答
+    if (q) {
+      var qi = t.lastIndexOf(q);
+      if (qi > 0) {
+        var after = stripNavAndPrefixes(t.slice(qi + q.length).replace(/^[\s:：，,。]+/, ''), q);
+        after = stripTailQuestion(after, q);
+        // 後段太短多半只是問題回聲或還沒回答，保留原段落讓上層判斷
+        if (after.length >= 10) t = after;
+      }
+    }
+    t = stripTailQuestion(t, q);
+    // 只剩問題本身或太短，視為還沒抓到回答
+    if (q && t.replace(/[\s？?。．.！!]+$/, '') === q.replace(/[\s？?。．.！!]+$/, '')) return '';
+    return t.trim();
+  }
+  // === clean-answer-end ===
+
   function extractAnswer() {
     var candidates = [];
     function add(el) {
@@ -276,7 +357,6 @@
       var t = visibleText(el);
       if (!isBadBlock(t)) candidates.push(t);
     }
-    // 策略一：AI 模式常見容器
     var selectors = [
       '[data-attrid="AIOverview"]', '[data-md]', '.ILfuVd', '[jsname] [data-attrid]',
       '#rso [data-attrid]', '#search [data-attrid]', 'div[role="main"] [data-attrid]'
@@ -284,7 +364,6 @@
     selectors.forEach(function (sel) {
       try { document.querySelectorAll(sel).forEach(add); } catch (e) {}
     });
-    // 策略二：主區塊裡的段落與清單，取最長合理文字塊
     var main = document.querySelector('#search, #rso, div[role="main"], #main');
     if (main) {
       main.querySelectorAll('p, li, h2, h3').forEach(function (el) {
@@ -295,16 +374,13 @@
       add(main);
     }
     if (!candidates.length) return '';
-    // 排除包含問題原文開頭的整頁文字，優先取中長度、最完整的塊
     candidates = candidates.filter(function (t) { return t.length < 8000; });
-    candidates.sort(function (a, b) { return b.length - a.length; });
-    var best = candidates[0];
-    // 整頁文字太長時，試著從問題之後截取
-    if (best.length > 2500 && lastQuestion) {
-      var qi = best.indexOf(lastQuestion);
-      if (qi >= 0) best = best.slice(qi + lastQuestion.length).trim();
-    }
-    return best.trim();
+    // 每個候選都先剝成最新回答本體，再挑最完整的一段
+    var cleaned = candidates.map(function (t) { return cleanAnswerText(t, lastQuestion, spokenText); })
+      .filter(function (t) { return t.length >= 10; });
+    if (!cleaned.length) return '';
+    cleaned.sort(function (a, b) { return b.length - a.length; });
+    return cleaned[0];
   }
 
   function checkAnswer() {
@@ -344,6 +420,8 @@
     waiting = false;
     stopWatching();
     lastAnswer = text;
+    spokenText = spokenText ? spokenText + ' ' + text : text;
+    try { sessionStorage.setItem('gav-spoken', spokenText); } catch (e) {}
     diag.chars = text.length;
     diag.err = '';
     showDiag();
