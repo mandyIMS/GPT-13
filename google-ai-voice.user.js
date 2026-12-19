@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Google AI 模式語音娃娃
 // @namespace    mandy.google-ai-voice
-// @version      1.1
+// @version      1.2
 // @description  在 Google AI 模式（udm=50）蓋上絨毛娃娃畫面：用鍵盤麥克風問問題，回答用語音念出來
 // @match        *://www.google.com/search*
 // @match        *://www.google.com.tw/search*
@@ -162,6 +162,7 @@
 
   function cleanForSpeech(text) {
     return text
+      .replace(/\[[^\]]{0,20}(開始|結束)\]/g, '')
       .replace(/https?:\/\/\S+/g, '')
       .replace(/[*#_`>\[\]]/g, '')
       .replace(/\s+/g, ' ')
@@ -246,12 +247,12 @@
   // ---------- 抓 Google AI 回答 ----------
   var lastQuestion = '';
   var lastAnswer = '';
-  var spokenText = '';
-  try { spokenText = sessionStorage.getItem('gav-spoken') || ''; } catch (e) {}
+  var snapshotKey = '';   // 送出當下頁面文字（正規化），舊文字不念
+  var turnId = 0;         // 每題獨立，舊輪次的等待作廢
   var waiting = false;
   var waitStartedAt = 0;
   var stableText = '';
-  var stableCount = 0;
+  var stableSince = 0;
   var pollTimer = null;
   var observer = null;
 
@@ -271,17 +272,45 @@
   }
 
   // === clean-answer-start ===
-  // 把整頁文字剝成「最新一則回答本體」：去導覽列、去前綴、去問題回聲、只留沒念過的新增部分
+  // 把整頁文字剝成「最新一則回答本體」：以最新問題為界，只認問題之後的文字
+  function normKey(t) { return (t || '').replace(/[\s？?。．.！!，,：:、；;「」『』（）()]/g, ''); }
+
+  function stripMarkers(t) {
+    return t
+      .replace(/\[[^\]]{0,24}(開始|結束)\]/g, '')          // [醒目顯示開始] 等
+      .replace(/\[\d{1,2}\]/g, '')                            // 引用編號 [1]
+      .replace(/顯示安全碼\s*[<>＜＞]*/g, '')
+      .replace(/嘗試不使用個人化功能/g, '')
+      .replace(/AI\s*模式的回覆可能出錯[^\n]*/g, '')
+      .replace(/AI\s*可能會出錯[，,]?請查證回覆內容/g, '');
+  }
+
+  function stripSourceCards(t) {
+    // 參考來源卡片通常在回答之後：網站名/網址/來源標題列，整段切掉
+    var cutPatterns = [
+      /\n[^\n]*(?:www\.|https?:\/\/)[^\n]*\n[\s\S]*$/,
+      /\n(?:參考來源|資料來源|來源|相關連結|延伸閱讀)\s*[:：]?\s*\n[\s\S]*$/,
+      /\n[^\n]{0,40}\.(?:com|tw|net|org|io)(?:\.[a-z]{2})?\s*\n[\s\S]*$/
+    ];
+    for (var i = 0; i < cutPatterns.length; i++) {
+      var m = t.match(cutPatterns[i]);
+      if (m && m.index > 20) t = t.slice(0, m.index);
+    }
+    t = t.replace(/\n?(?:顯示安全碼|嘗試不使用個人化功能)[\s\S]*$/, '');
+    // 「如果你想進一步了解，我可以幫你：」之後是建議追問，不念
+    t = t.replace(/\n?如果你想進一步了解[，,]?我可以幫你\s*[:：][\s\S]*$/, '');
+    return t.trim();
+  }
+
   function stripNavAndPrefixes(t, q) {
     var labels = ['AI 模式', 'AI模式', '全部', '圖片', '影片', '新聞', '地圖', '購物', '書籍', '航班', '財經', '地點', '影片搜尋'];
     var changed = true;
     var guard = 0;
-    while (changed && guard++ < 40) {
+    while (changed && guard++ < 60) {
       changed = false;
       t = t.replace(/^\s+/, '');
       for (var i = 0; i < labels.length; i++) {
         if (t.indexOf(labels[i]) === 0) {
-          // 標籤後面要接著空白、另一個標籤或「對話」，才當導覽列剝，避免誤剝回答開頭
           var rest = t.slice(labels[i].length);
           if (/^[\s|｜]/.test(rest) || labels.some(function (l) { return rest.indexOf(l) === 0; }) || /^對話/.test(rest)) {
             t = rest.replace(/^[\s|｜]+/, '');
@@ -292,16 +321,24 @@
       }
       var m;
       if ((m = t.match(/^(?:AI\s*模式)?對話\s*[:：]\s*/))) { t = t.slice(m[0].length); changed = true; }
-      // 開頭不遠處有「針對「問題」的回覆」，它之前都是問題回聲，整段切掉
-      if ((m = t.match(/^.{0,60}?AI\s*模式針對「[^」]*」的回覆\s*[:：]?\s*/))) { t = t.slice(m[0].length); changed = true; }
-      if ((m = t.match(/^AI\s*模式針對「[^」]*」的回覆\s*[:：]?\s*/))) { t = t.slice(m[0].length); changed = true; }
+      if ((m = t.match(/^.{0,80}?AI\s*模式針對「[^」]*」的回覆\s*[:：]?\s*/))) { t = t.slice(m[0].length); changed = true; }
       if ((m = t.match(/^針對「[^」]*」的回覆\s*[:：]?\s*/))) { t = t.slice(m[0].length); changed = true; }
-      if (q && t.indexOf(q) === 0) {
-        var afterQ = t.slice(q.length);
-        // 問題回聲後面接空白、標點或前綴字樣才剝
-        if (/^[\s:：，,。]/.test(afterQ) || /^AI\s*模式/.test(afterQ) || afterQ === '') {
-          t = afterQ.replace(/^[\s:：，,。]+/, '');
-          changed = true;
+      if ((m = t.match(/^[」』]?的回覆\s*[:：]?\s*/))) { t = t.slice(m[0].length); changed = true; }
+      // 問題回聲：開頭重複出現幾次就剝幾次（容忍空白/標點差異）
+      if (q) {
+        var qk = normKey(q);
+        if (qk) {
+          var head = t.slice(0, q.length + 12);
+          if (normKey(head).indexOf(qk) === 0) {
+            // 找到回聲在原文的結束位置：逐字累積到 normKey 長度達標
+            var acc = '', pos = 0;
+            while (pos < t.length && acc.length < qk.length) { acc += normKey(t[pos]); pos++; }
+            var afterQ = t.slice(pos);
+            if (/^[\s:：，,。？?]/.test(afterQ) || /^AI\s*模式/.test(afterQ) || afterQ === '' || normKey(afterQ.slice(0, q.length + 12)).indexOf(qk) === 0) {
+              t = afterQ.replace(/^[\s:：，,。？?]+/, '');
+              changed = true;
+            }
+          }
         }
       }
     }
@@ -318,100 +355,119 @@
     return t;
   }
 
-  function cleanAnswerText(raw, q, spoken) {
+  // raw=整頁或區塊文字；q=最新問題；snapshot=送出當下頁面文字（正規化後）
+  // 規則：只認最新問題之後的回答；問題還沒出現在頁面上就回 '' 繼續等，
+  // 舊回答（即使後半段在送出後才生成完）一律丟棄不念。
+  function cleanAnswerText(raw, q, snapshot) {
     if (!raw) return '';
-    var t = raw.replace(/[ \t]+/g, ' ').replace(/\n{2,}/g, '\n').trim();
-    t = stripNavAndPrefixes(t, q);
-    // 多輪：已念過的舊回答若在開頭或中段，只取它之後的新增部分
-    if (spoken) {
-      var sp = spoken.replace(/[ \t]+/g, ' ').trim();
-      if (sp && t.indexOf(sp) === 0) {
-        t = t.slice(sp.length);
-      } else if (sp && t.indexOf(sp) > 0) {
-        t = t.slice(t.indexOf(sp) + sp.length);
-      }
-      t = stripNavAndPrefixes(t.replace(/^[\s:：，,。]+/, ''), q);
-    }
-    // 以剛送出的問題為界：問題之後若有夠長的文字，那就是最新回答
+    var t = stripMarkers(raw.replace(/[ \t]+/g, ' ').replace(/\n{2,}/g, '\n').trim());
     if (q) {
       var qi = t.lastIndexOf(q);
-      if (qi > 0) {
-        var after = stripNavAndPrefixes(t.slice(qi + q.length).replace(/^[\s:：，,。]+/, ''), q);
-        after = stripTailQuestion(after, q);
-        // 後段太短多半只是問題回聲或還沒回答，保留原段落讓上層判斷
-        if (after.length >= 10) t = after;
+      if (qi < 0) {
+        // 問題可能被改寫標點：用正規化比對找最後一次出現位置
+        var qk = normKey(q), acc = '', lastPos = -1, posMap = [];
+        for (var i = 0; i < t.length; i++) { var c = normKey(t[i]); if (c) { acc += c; posMap.push(i); } }
+        var kIdx = acc.lastIndexOf(qk);
+        if (kIdx >= 0 && qk) qi = posMap[kIdx + qk.length - 1] + 1 - q.length;
+        if (qi < 0) return ''; // 最新問題還沒上頁面：不念任何舊文字
+        t = t.slice(qi + q.length);
+      } else {
+        t = t.slice(qi + q.length);
       }
     }
+    t = stripNavAndPrefixes(t.replace(/^[\s:：，,。？?]+/, ''), q);
+    t = stripSourceCards(t);
     t = stripTailQuestion(t, q);
-    // 只剩問題本身或太短，視為還沒抓到回答
-    if (q && t.replace(/[\s？?。．.！!]+$/, '') === q.replace(/[\s？?。．.！!]+$/, '')) return '';
+    t = stripMarkers(t).trim();
+    if (q && normKey(t) === normKey(q)) return '';
+    // 送出前快照裡已完整存在的文字不念（舊回答殘留）
+    if (snapshot && t.length >= 10 && snapshot.indexOf(normKey(t)) >= 0) return '';
     return t.trim();
   }
   // === clean-answer-end ===
 
+  function pageMainText() {
+    var main = document.querySelector('#search, #rso, div[role="main"], #main') || document.body;
+    if (!main) return '';
+    var cloneText = visibleText(main);
+    return cloneText;
+  }
+
   function extractAnswer() {
+    // 主策略：整頁主區塊文字，以最新問題為界切（cleanAnswerText 內處理）
+    var raw = pageMainText();
+    var t = cleanAnswerText(raw, lastQuestion, snapshotKey);
+    if (t.length >= 10) return t;
+    // 放寬：區塊片段，但仍須通過問題為界/快照檢查（片段無問題字串會被擋，屬預期）
     var candidates = [];
-    function add(el) {
-      if (!el || overlay.contains(el)) return;
-      if (el.closest && (el.closest('header') || el.closest('footer') || el.closest('nav') || el.closest('form'))) return;
-      var t = visibleText(el);
-      if (!isBadBlock(t)) candidates.push(t);
-    }
-    var selectors = [
-      '[data-attrid="AIOverview"]', '[data-md]', '.ILfuVd', '[jsname] [data-attrid]',
-      '#rso [data-attrid]', '#search [data-attrid]', 'div[role="main"] [data-attrid]'
-    ];
+    var selectors = ['[data-attrid="AIOverview"]', '[data-md]', '.ILfuVd', '#rso [data-attrid]', '#search [data-attrid]'];
     selectors.forEach(function (sel) {
-      try { document.querySelectorAll(sel).forEach(add); } catch (e) {}
+      try {
+        document.querySelectorAll(sel).forEach(function (el) {
+          if (overlay.contains(el)) return;
+          if (el.closest && (el.closest('header') || el.closest('footer') || el.closest('nav') || el.closest('form'))) return;
+          var x = visibleText(el);
+          if (!isBadBlock(x)) candidates.push(x);
+        });
+      } catch (e) {}
     });
-    var main = document.querySelector('#search, #rso, div[role="main"], #main');
-    if (main) {
-      main.querySelectorAll('p, li, h2, h3').forEach(function (el) {
-        if (overlay.contains(el)) return;
-        var t = visibleText(el);
-        if (t.length >= 30 && !isBadBlock(t)) candidates.push(t);
-      });
-      add(main);
-    }
-    if (!candidates.length) return '';
-    candidates = candidates.filter(function (t) { return t.length < 8000; });
-    // 每個候選都先剝成最新回答本體，再挑最完整的一段
-    var cleaned = candidates.map(function (t) { return cleanAnswerText(t, lastQuestion, spokenText); })
-      .filter(function (t) { return t.length >= 10; });
+    var cleaned = candidates.map(function (x) { return cleanAnswerText(x, lastQuestion, snapshotKey); })
+      .filter(function (x) { return x.length >= 10; });
     if (!cleaned.length) return '';
     cleaned.sort(function (a, b) { return b.length - a.length; });
     return cleaned[0];
   }
 
+  function isGenerating() {
+    // Google 串流生成中的跡象：停止生成按鈕、思考/生成中字樣
+    var btns = document.querySelectorAll('button[aria-label]');
+    for (var i = 0; i < btns.length; i++) {
+      if (overlay.contains(btns[i])) continue;
+      var label = btns[i].getAttribute('aria-label') || '';
+      if (/停止(生成|回答|回覆)|Stop generating/i.test(label)) return true;
+    }
+    var raw = pageMainText();
+    var tail = raw.slice(-400);
+    if (/(思考中|生成中|正在生成|正在思考|載入中)\s*[.…]*\s*$/.test(tail.trim())) return true;
+    return false;
+  }
+
   function checkAnswer() {
     if (!waiting) return;
+    var myTurn = turnId;
     var t = extractAnswer();
+    if (myTurn !== turnId || !waiting) return;
+    var now = Date.now();
     if (t && t !== lastAnswer) {
       diag.chars = t.length;
       showDiag();
-      if (t === stableText) {
-        stableCount++;
-      } else {
+      if (t !== stableText) {
         stableText = t;
-        stableCount = 0;
+        stableSince = now;
         setCaption(t);
-      }
-      // 文字連續約 1.8 秒沒變，視為回答完成
-      if (stableCount >= 3) {
+        setStatus('Google 回答中，等它寫完…');
+      } else if (!isGenerating() && now - stableSince >= 5000) {
+        // 文字連續穩定至少 5 秒且無生成中跡象，才判定完成（寧可多等）
         finishWaiting(t);
         return;
       }
+    } else if (!t) {
+      diag.chars = 0;
+      showDiag();
+      if (now - waitStartedAt > 30000) setStatus('還在等 Google 回答…（抓不到就按縮小看原頁）');
     }
-    if (Date.now() - waitStartedAt > 60000) {
+    if (now - waitStartedAt > 90000) {
       waiting = false;
       stopWatching();
-      diag.err = '等了一分鐘還沒抓到完整回答';
-      showDiag();
+      overlay.classList.remove('gav-listening');
       if (stableText && stableText !== lastAnswer) {
+        diag.err = '等太久，先念已抓到的部分';
         finishWaiting(stableText);
       } else {
-        setStatus('抓不到回答，按縮小看原頁確認');
-        setCaption('我抓不到 Google 的回答文字。你可以按「縮小看原頁」直接看，或再問一次。');
+        diag.err = '等了 90 秒還沒抓到回答';
+        showDiag();
+        setStatus('抓不到回答，可以再問一次，或按縮小看原頁');
+        setCaption('這一題我抓不到 Google 的回答文字。你可以再問一次，或按「縮小看原頁」直接看。');
       }
     }
   }
@@ -420,8 +476,6 @@
     waiting = false;
     stopWatching();
     lastAnswer = text;
-    spokenText = spokenText ? spokenText + ' ' + text : text;
-    try { sessionStorage.setItem('gav-spoken', spokenText); } catch (e) {}
     diag.chars = text.length;
     diag.err = '';
     showDiag();
@@ -432,9 +486,9 @@
   function startWatching() {
     stopWatching();
     stableText = '';
-    stableCount = 0;
+    stableSince = 0;
     waitStartedAt = Date.now();
-    pollTimer = setInterval(checkAnswer, 600);
+    pollTimer = setInterval(checkAnswer, 500);
     try {
       observer = new MutationObserver(function () { checkAnswer(); });
       observer.observe(document.body, { childList: true, subtree: true, characterData: true });
@@ -468,7 +522,11 @@
   }
 
   function submitQuestion(q) {
+    turnId++;
     lastQuestion = q;
+    lastAnswer = '';
+    stableText = '';
+    snapshotKey = normKey(pageMainText());
     waiting = true;
     stopSpeaking('等回答');
     overlay.classList.add('gav-listening');
@@ -565,7 +623,9 @@
   try { pending = sessionStorage.getItem('gav-pending'); } catch (e) {}
   var urlQ = new URLSearchParams(location.search).get('q');
   if (pending || urlQ) {
+    turnId++;
     lastQuestion = pending || urlQ;
+    snapshotKey = '';
     try { sessionStorage.removeItem('gav-pending'); } catch (e) {}
     waiting = true;
     overlay.classList.add('gav-listening');
