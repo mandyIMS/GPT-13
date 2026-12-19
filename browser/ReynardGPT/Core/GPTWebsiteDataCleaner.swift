@@ -107,8 +107,6 @@ enum GPTWebsiteDataCleaner {
 
 enum GPTMediaDiagnostics {
     private static let entriesKey = "GPTMediaDiagnostics.entries"
-    private static let maxEntries = 200
-    private static let logLock = NSLock()
 
     static func liveSummary() -> String {
         let audioStatus: String
@@ -138,69 +136,19 @@ enum GPTMediaDiagnostics {
         return "TCC=\(audioStatus) rec=\(recPerm) cat=\(cat) mode=\(mode) avail=[\(avail)] in=[\(routeIn)] out=[\(routeOut)]"
     }
 
-    static func record(_ event: String) {
-        appendLine(event)
-    }
+    // Diagnostics recording disabled for finalized release; clear any stored entries on startup.
+    static func record(_ event: String) {}
 
-    static func recordJS(_ event: String) {
-        appendLine("JS: \(event)")
-    }
+    static func recordJS(_ event: String) {}
 
-    /// Records build identity and whether the diagnostic extension
-    /// files and chrome.manifest registration are present in the app
-    /// bundle, so a report shows which build produced it and why
-    /// ensureBuiltIn succeeded or failed.
     static func recordBundleDiagState() {
-        let info = Bundle.main.infoDictionary
-        let version = info?["CFBundleShortVersionString"] as? String ?? "?"
-        let build = info?["CFBundleVersion"] as? String ?? "?"
-        record("--- launch v\(version) (\(build)) ---")
+        UserDefaults.standard.removeObject(forKey: entriesKey)
         // Gecko 153 defaults media.webrtc.hw.h264.enabled to false
         // off Android, so WebRTC offers no H264 and Muse voice
         // (ULLC) refuses to start. Gecko 154+ defaults it true.
         GeckoRuntime.setDefaultPrefs([
             "media.webrtc.hw.h264.enabled": true
         ])
-        record("pref media.webrtc.hw.h264.enabled=true set")
-        let frameworks = Bundle.main.bundlePath
-            + "/Frameworks/GeckoView.framework/Frameworks"
-        let fm = FileManager.default
-        for name in ["android/manifest.json",
-                     "android/assets/web_extensions/diag/manifest.json",
-                     "android/assets/web_extensions/diag/diag.js"] {
-            let path = frameworks + "/" + name
-            if let attrs = try? fm.attributesOfItem(atPath: path),
-               let size = attrs[.size] as? NSNumber {
-                record("bundleFile \(name) size=\(size.intValue)")
-            } else {
-                record("bundleFile \(name) MISSING")
-            }
-        }
-        let manifestPath = frameworks + "/chrome.manifest"
-        if let text = try? String(contentsOfFile: manifestPath, encoding: .utf8) {
-            let tail = String(text.suffix(400))
-                .replacingOccurrences(of: "\n", with: " | ")
-            record("chromeManifestTail \(tail)")
-        } else {
-            record("chromeManifestTail UNREADABLE")
-        }
-    }
-
-    private static func appendLine(_ body: String) {
-        let formatter = DateFormatter()
-        formatter.dateFormat = "MM-dd HH:mm:ss"
-        let stamp = formatter.string(from: Date())
-        let line = "[\(stamp)] \(body)"
-
-        logLock.lock()
-        defer { logLock.unlock() }
-        let defaults = UserDefaults.standard
-        var entries = defaults.stringArray(forKey: entriesKey) ?? []
-        entries.append(line)
-        if entries.count > maxEntries {
-            entries.removeFirst(entries.count - maxEntries)
-        }
-        defaults.set(entries, forKey: entriesKey)
     }
 
     static func runAudioInputSelfTest() async -> String {
@@ -269,7 +217,7 @@ enum GPTMediaDiagnostics {
 
     static func fullReport() -> String {
         let entries = UserDefaults.standard.stringArray(forKey: entriesKey) ?? []
-        let history = entries.isEmpty ? "(尚無診斷紀錄，請先進入 Muse 並點一次語音通話)" : entries.joined(separator: "\n")
+        let history = entries.isEmpty ? "(已清除／未開啟診斷紀錄)" : entries.joined(separator: "\n")
         return "Live:\n\(liveSummary())\n\nEvents:\n\(history)"
     }
 }

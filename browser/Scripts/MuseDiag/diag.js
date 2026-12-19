@@ -637,9 +637,7 @@
     try { return window === window.top; } catch (e) { return true; }
   })();
 
-  const diagLog = (msg) => {
-    try { window.prompt("__GPT_DIAG__", String(msg)); } catch (e) {}
-  };
+  const diagLog = () => {};
 
   if (isTopFrame) {
     const VOICE_INTENT_KEY = "muse-voice-intent";
