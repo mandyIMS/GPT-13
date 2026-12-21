@@ -32,14 +32,43 @@
     return null;
   }
 
+  const bindAction = (btnEl, fn, slop = 18) => {
+    let lastTap = 0;
+    const fire = (ev) => {
+      if (ev) {
+        ev.stopPropagation();
+        if (ev.cancelable) ev.preventDefault();
+      }
+      const now = Date.now();
+      if (now - lastTap < 350) return;
+      lastTap = now;
+      fn();
+    };
+    btnEl.addEventListener("touchend", (ev) => {
+      const t = ev.changedTouches && ev.changedTouches[0];
+      if (t) {
+        const r = btnEl.getBoundingClientRect();
+        if (t.clientX < r.left - slop || t.clientX > r.right + slop ||
+            t.clientY < r.top - slop || t.clientY > r.bottom + slop) {
+          return;
+        }
+      }
+      fire(ev);
+    }, { passive: false });
+    btnEl.addEventListener("click", fire);
+  };
+
   const POSTER_KEY = "muse-voice-poster";
   let posterTimer = null;
+  let posterCancelledAt = 0;
+  let shortcutFsCancelledAt = 0;
   const hidePosterCurtain = () => {
     if (posterTimer) { clearTimeout(posterTimer); posterTimer = null; }
     document.querySelectorAll(".muse-poster-curtain").forEach((el) => el.remove());
   };
   const showPosterCurtain = (timeoutMs) => {
     if (location.pathname.startsWith("/feed")) return;
+    if (posterCancelledAt && Date.now() - posterCancelledAt < 20000) return;
     let poster = "";
     try { poster = localStorage.getItem(POSTER_KEY) || ""; } catch (e) {}
     if (!poster) return;
@@ -48,31 +77,52 @@
     if (document.querySelector(".muse-voice-overlay") || document.querySelector(".muse-poster-curtain")) return;
     const mount = () => {
       if (!document.body || document.querySelector(".muse-voice-overlay") || document.querySelector(".muse-poster-curtain")) return;
+      if (posterCancelledAt && Date.now() - posterCancelledAt < 20000) return;
       const c = document.createElement("div");
       c.className = "muse-poster-curtain";
       c.style.cssText = [
         "position:fixed", "inset:0", "width:100vw", "height:100dvh",
         "z-index:2147482999", "background:#fff", "overflow:hidden",
+        "pointer-events:auto", "touch-action:manipulation",
       ].join(";");
       const img = document.createElement("img");
       img.src = poster;
-      img.style.cssText = "position:absolute;inset:0;width:100%;height:100%;object-fit:cover;";
+      img.style.cssText = "position:absolute;inset:0;width:100%;height:100%;object-fit:cover;pointer-events:none;z-index:1;";
       c.appendChild(img);
       const pill = document.createElement("div");
       pill.style.cssText = [
         "position:absolute", "left:50%", "bottom:42px", "transform:translateX(-50%)",
-        "padding:8px 14px", "border-radius:999px",
+        "z-index:2", "padding:8px 14px", "border-radius:999px",
         "background:rgba(232,232,237,.65)", "backdrop-filter:blur(10px)",
         "-webkit-backdrop-filter:blur(10px)", "color:rgba(0,0,0,.72)",
         "font-size:13px", "display:flex", "align-items:center", "gap:10px",
+        "pointer-events:auto", "touch-action:manipulation",
       ].join(";");
+      ["pointerdown", "touchstart", "mousedown"].forEach((t) => {
+        pill.addEventListener(t, (ev) => { ev.stopPropagation(); }, { passive: true });
+      });
       const lbl = document.createElement("span");
       lbl.textContent = "語音連線中…";
       const cancelBtn = document.createElement("button");
       cancelBtn.type = "button";
       cancelBtn.textContent = "取消";
-      cancelBtn.style.cssText = "border:none;background:rgba(0,0,0,.08);border-radius:999px;padding:3px 10px;font-size:12px;color:#333;";
-      cancelBtn.addEventListener("click", hidePosterCurtain);
+      cancelBtn.style.cssText = [
+        "border:none", "background:rgba(0,0,0,.08)", "border-radius:999px",
+        "padding:6px 14px", "font-size:12px", "color:#333",
+        "pointer-events:auto", "touch-action:manipulation",
+        "-webkit-tap-highlight-color:transparent", "cursor:pointer",
+      ].join(";");
+      bindAction(cancelBtn, () => {
+        posterCancelledAt = Date.now();
+        shortcutFsCancelledAt = Date.now();
+        try { localStorage.removeItem("muse-voice-intent"); } catch (e) {}
+        try { sessionStorage.removeItem("muse-shortcut-fs"); } catch (e) {}
+        hidePosterCurtain();
+        window.dispatchEvent(new CustomEvent("muse-voice-cancel"));
+        try { window.prompt("__GPT_VOICE_CONSUME__", ""); } catch (e) {}
+        try { window.prompt("__GPT_VOICE_FS_CONSUME__", ""); } catch (e) {}
+        try { window.prompt("__GPT_VOICE_CANCEL__", ""); } catch (e) {}
+      }, 24);
       pill.appendChild(lbl);
       pill.appendChild(cancelBtn);
       c.appendChild(pill);
@@ -472,31 +522,6 @@
     }
 
     let userInteracted = false;
-    const bindAction = (btnEl, fn) => {
-      let lastTap = 0;
-      const fire = (ev) => {
-        if (ev) {
-          ev.stopPropagation();
-          if (ev.cancelable) ev.preventDefault();
-        }
-        const now = Date.now();
-        if (now - lastTap < 350) return;
-        lastTap = now;
-        fn();
-      };
-      btnEl.addEventListener("touchend", (ev) => {
-        const t = ev.changedTouches && ev.changedTouches[0];
-        if (t) {
-          const r = btnEl.getBoundingClientRect();
-          if (t.clientX < r.left - 18 || t.clientX > r.right + 18 ||
-              t.clientY < r.top - 18 || t.clientY > r.bottom + 18) {
-            return;
-          }
-        }
-        fire(ev);
-      }, { passive: false });
-      btnEl.addEventListener("click", fire);
-    };
 
     bindAction(expandBtn, () => {
       userInteracted = true;
@@ -519,8 +544,9 @@
 
     let autoExpandTimer = null;
     let autoExpandDelayTimer = null;
-    let shortcutFsPending = consumeSwiftVoiceFullscreen();
-    if (!shortcutFsPending) {
+    const fsRecentlyCancelled = () => shortcutFsCancelledAt && Date.now() - shortcutFsCancelledAt < 20000;
+    let shortcutFsPending = !fsRecentlyCancelled() && consumeSwiftVoiceFullscreen();
+    if (!shortcutFsPending && !fsRecentlyCancelled()) {
       try {
         const shortcutTs = Number(sessionStorage.getItem("muse-shortcut-fs") || 0);
         if (shortcutTs && Date.now() - shortcutTs < 15000) shortcutFsPending = true;
@@ -528,12 +554,12 @@
     }
 
     const startAutoExpandWatch = () => {
-      if (autoExpandTimer || autoExpandDelayTimer) return;
+      if (autoExpandTimer || autoExpandDelayTimer || fsRecentlyCancelled()) return;
       let waitTries = 0;
       let streamSeenAt = 0;
       const tryAutoExpand = () => {
         waitTries += 1;
-        if (userInteracted || overlay || !document.body.contains(video)) {
+        if (userInteracted || overlay || !document.body.contains(video) || fsRecentlyCancelled()) {
           if (autoExpandTimer) { clearInterval(autoExpandTimer); autoExpandTimer = null; }
           return;
         }
@@ -567,7 +593,7 @@
     }
 
     const onShortcutExpandNow = () => {
-      if (overlay || !document.body.contains(video)) return;
+      if (overlay || !document.body.contains(video) || fsRecentlyCancelled()) return;
       userInteracted = false;
       shortcutFsPending = true;
       if (!controls) {
@@ -581,7 +607,14 @@
         startAutoExpandWatch();
       }
     };
+    const onVoiceCancelInSetup = () => {
+      userInteracted = true;
+      shortcutFsPending = false;
+      if (autoExpandTimer) { clearInterval(autoExpandTimer); autoExpandTimer = null; }
+      if (autoExpandDelayTimer) { clearTimeout(autoExpandDelayTimer); autoExpandDelayTimer = null; }
+    };
     window.addEventListener("muse-shortcut-expand-now", onShortcutExpandNow);
+    window.addEventListener("muse-voice-cancel", onVoiceCancelInSetup);
 
     let hadStream = !!video.srcObject;
     const setupAt = Date.now();
@@ -596,6 +629,7 @@
         trackedMicBtn.removeEventListener("click", onMicUserTouch, true);
       }
       window.removeEventListener("muse-shortcut-expand-now", onShortcutExpandNow);
+      window.removeEventListener("muse-voice-cancel", onVoiceCancelInSetup);
       ["loadedmetadata", "loadeddata", "canplay"].forEach((evt) => {
         video.removeEventListener(evt, keepPlaying);
       });
@@ -730,23 +764,41 @@
       return { el: null, how: "none", visible };
     };
 
+    const dispatchClick = (el) => {
+      try {
+        ["pointerdown", "mousedown", "pointerup", "mouseup"].forEach((evt) => {
+          el.dispatchEvent(new MouseEvent(evt, { bubbles: true, cancelable: true, view: window }));
+        });
+        el.click();
+      } catch (e) {}
+    };
+
     const startVoiceWatch = () => {
       if (window.__museVoiceWatching) return;
+      if (posterCancelledAt && Date.now() - posterCancelledAt < 20000) return;
       window.__museVoiceWatching = true;
       showPosterCurtain();
       diagLog("voiceWatch start route=" + location.pathname + location.search);
 
       let tries = 0;
+      let tapPhone = null;
       const finish = (clearIntent) => {
-        clearInterval(tapPhone);
+        if (tapPhone) { clearInterval(tapPhone); tapPhone = null; }
+        window.removeEventListener("muse-voice-cancel", onCancelWatch);
         window.__museVoiceWatching = false;
         if (clearIntent) {
           try { localStorage.removeItem(VOICE_INTENT_KEY); } catch (e) {}
           stripVoiceQueryIfNeeded();
         }
       };
+      const onCancelWatch = () => finish(true);
+      window.addEventListener("muse-voice-cancel", onCancelWatch);
 
       const scanPhone = () => {
+        if (posterCancelledAt && Date.now() - posterCancelledAt < 20000) {
+          finish(true);
+          return;
+        }
         tries += 1;
         const alreadyInCall = !!document.querySelector(".muse-voice-bar") ||
           Array.from(document.querySelectorAll("video")).some((v) => !!v.srcObject);
@@ -756,7 +808,7 @@
           if (!fsFlag) {
             try { fsFlag = !!Number(sessionStorage.getItem("muse-shortcut-fs") || 0); } catch (e) {}
           }
-          if (fsFlag) {
+          if (fsFlag && !(shortcutFsCancelledAt && Date.now() - shortcutFsCancelledAt < 20000)) {
             window.dispatchEvent(new CustomEvent("muse-shortcut-expand-now"));
           } else {
             hidePosterCurtain();
@@ -778,12 +830,7 @@
         if (res.el) {
           diagLog("voiceTap via=" + res.how + " el=" + describeEl(res.el));
           showPosterCurtain(12000);
-          try {
-            ["pointerdown", "mousedown", "pointerup", "mouseup"].forEach((evt) => {
-              res.el.dispatchEvent(new MouseEvent(evt, { bubbles: true, cancelable: true, view: window }));
-            });
-            res.el.click();
-          } catch (e) {}
+          dispatchClick(res.el);
           finish(true);
           return;
         }
@@ -795,24 +842,32 @@
           finish(true);
         }
       };
-      const tapPhone = setInterval(scanPhone, 250);
+      tapPhone = setInterval(scanPhone, 250);
       scanPhone();
     };
 
     const checkVoiceIntent = () => {
       let active = false;
+      let freshLaunch = false;
       try {
         if (location.href.includes("muse-voice")) {
           localStorage.setItem(VOICE_INTENT_KEY, String(Date.now()));
           stripVoiceQueryIfNeeded();
           active = true;
+          freshLaunch = true;
         }
       } catch (e) {}
       if (!active && consumeSwiftVoiceIntent()) {
         try { localStorage.setItem(VOICE_INTENT_KEY, String(Date.now())); } catch (e) {}
         active = true;
+        freshLaunch = true;
+      }
+      if (freshLaunch) {
+        posterCancelledAt = 0;
+        shortcutFsCancelledAt = 0;
       }
       if (!active) {
+        if (posterCancelledAt && Date.now() - posterCancelledAt < 20000) return;
         try {
           const ts = Number(localStorage.getItem(VOICE_INTENT_KEY) || 0);
           if (ts && Date.now() - ts < 60000) active = true;
@@ -821,28 +876,155 @@
       if (active) startVoiceWatch();
     };
 
-    const scheduleWarmChecks = () => {
+    const ACTION_KEY = "muse-pending-action";
+    const consumeSwiftAction = () => {
+      try {
+        return window.prompt("__GPT_ACTION_CONSUME__", "") || "";
+      } catch (e) {
+        return "";
+      }
+    };
+
+    const isVisibleClickable = (el) => {
+      if (!el || el.disabled) return false;
+      if (el.closest && (el.closest(".muse-voice-bar") || el.closest(".muse-poster-curtain") || el.closest(".muse-voice-overlay"))) {
+        return false;
+      }
+      const r = el.getBoundingClientRect();
+      if (r.width < 12 || r.height < 12 || r.bottom <= 0 || r.top >= window.innerHeight) return false;
+      const st = getComputedStyle(el);
+      return st.visibility !== "hidden" && st.display !== "none";
+    };
+
+    const startSettingsWatch = () => {
+      if (window.__museSettingsWatching) return;
+      window.__museSettingsWatching = true;
+      let tries = 0;
+      let moreTapped = false;
+      let drawerTapped = false;
+      const finish = (clearStored) => {
+        clearInterval(timer);
+        window.__museSettingsWatching = false;
+        if (clearStored) {
+          try { sessionStorage.removeItem(ACTION_KEY); } catch (e) {}
+        }
+      };
+
+      const scanSettings = () => {
+        tries += 1;
+        const clickables = Array.from(document.querySelectorAll("button, a, [role=menuitem], [role=button], [role=tab]"))
+          .filter(isVisibleClickable);
+
+        const settingsEl = clickables.find((el) => {
+          const txt = (el.textContent || "").replace(/\s+/g, " ").trim();
+          const aria = (el.getAttribute("aria-label") || "").trim();
+          const title = (el.getAttribute("title") || "").trim();
+          if (txt.length > 24 && !aria && !title) return false;
+          return /^(設定|设置|settings|帳號設定|账号设置|系統設定|系统设置)$/i.test(txt) ||
+            /^(設定|设置|settings)$/i.test(aria) ||
+            /^(設定|设置|settings)$/i.test(title);
+        });
+        if (settingsEl) {
+          dispatchClick(settingsEl);
+          finish(true);
+          return;
+        }
+
+        if (!moreTapped) {
+          const moreBtn = clickables.find((el) => {
+            const r = el.getBoundingClientRect();
+            if (r.top < window.innerHeight * 0.65) return false;
+            const txt = (el.textContent || "").replace(/\s+/g, " ").trim();
+            const aria = (el.getAttribute("aria-label") || "").trim();
+            return /^(更多|more)$/i.test(txt) || /^(更多|more)$/i.test(aria);
+          });
+          if (moreBtn) {
+            moreTapped = true;
+            dispatchClick(moreBtn);
+            return;
+          }
+        }
+
+        if (!drawerTapped && tries >= 6) {
+          const drawerBtn = clickables.find((el) => {
+            const aria = (el.getAttribute("aria-label") || "").trim();
+            return aria === "hatch-chat-switcher-trigger";
+          });
+          if (drawerBtn) {
+            drawerTapped = true;
+            dispatchClick(drawerBtn);
+            return;
+          }
+        }
+
+        if (tries >= 10 && location.pathname !== "/" && !location.pathname.startsWith("/chat")) {
+          try {
+            sessionStorage.setItem(ACTION_KEY, JSON.stringify({ name: "settings", ts: Date.now() }));
+          } catch (e) {}
+          finish(false);
+          location.assign("/");
+          return;
+        }
+
+        if (tries >= 36) {
+          finish(true);
+        }
+      };
+
+      const timer = setInterval(scanSettings, 200);
+      scanSettings();
+    };
+
+    const checkMuseAction = () => {
+      if (!/(^|\.)muse\.ai$/.test(location.hostname)) return;
+      let action = consumeSwiftAction();
+      if (!action) {
+        try {
+          const raw = sessionStorage.getItem(ACTION_KEY);
+          if (raw) {
+            const parsed = JSON.parse(raw);
+            if (parsed && parsed.ts && Date.now() - parsed.ts < 30000) {
+              action = parsed.name || "";
+            } else {
+              sessionStorage.removeItem(ACTION_KEY);
+            }
+          }
+        } catch (e) {}
+      } else {
+        try { sessionStorage.setItem(ACTION_KEY, JSON.stringify({ name: action, ts: Date.now() })); } catch (e) {}
+      }
+      if (action === "settings") {
+        startSettingsWatch();
+      }
+    };
+
+    const runShortcutChecks = () => {
       checkVoiceIntent();
-      setTimeout(checkVoiceIntent, 150);
-      setTimeout(checkVoiceIntent, 450);
-      setTimeout(checkVoiceIntent, 1000);
+      checkMuseAction();
+    };
+
+    const scheduleWarmChecks = () => {
+      runShortcutChecks();
+      setTimeout(runShortcutChecks, 150);
+      setTimeout(runShortcutChecks, 450);
+      setTimeout(runShortcutChecks, 1000);
     };
 
     if (document.readyState === "loading") {
-      document.addEventListener("DOMContentLoaded", checkVoiceIntent);
+      document.addEventListener("DOMContentLoaded", runShortcutChecks);
     } else {
-      checkVoiceIntent();
+      runShortcutChecks();
     }
     window.addEventListener("pageshow", scheduleWarmChecks);
     window.addEventListener("focus", scheduleWarmChecks);
     document.addEventListener("visibilitychange", () => {
       if (document.visibilityState === "visible") scheduleWarmChecks();
     });
-    window.addEventListener("hashchange", checkVoiceIntent);
+    window.addEventListener("hashchange", runShortcutChecks);
     // Keep checking cleanly while visible so warm shortcuts work even without focus events.
     setInterval(() => {
-      if (!document.hidden && !window.__museVoiceWatching) {
-        checkVoiceIntent();
+      if (!document.hidden && !window.__museVoiceWatching && !window.__museSettingsWatching) {
+        runShortcutChecks();
       }
     }, 800);
   }

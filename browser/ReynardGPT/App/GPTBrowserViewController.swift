@@ -60,6 +60,7 @@ final class GPTBrowserViewController: UIViewController {
     var launchDeepLinkURL: URL?
     private var pendingVoiceIntentDate: Date?
     private var pendingShortcutFullscreenDate: Date?
+    private var pendingMuseAction: (name: String, date: Date)?
     private var lastExternalOpen: (url: URL, date: Date)?
     private var lastNewWindowLoad: (url: URL, date: Date)?
     private var didLoadInitialURL = false
@@ -287,11 +288,19 @@ final class GPTBrowserViewController: UIViewController {
             GPTSiteStore.select(launchSite)
         }
         let voiceLaunch = launchURL.map { GPTDeepLink.isVoiceDeepLink($0) } ?? false
+        let launchRouteURL = launchURL.flatMap { GPTDeepLink.museRouteURL(for: $0) }
+        let launchMuseAction = launchURL.flatMap { GPTDeepLink.museUIAction(for: $0) }
         if voiceLaunch {
             pendingVoiceIntentDate = Date()
             pendingShortcutFullscreenDate = Date()
+            pendingMuseAction = nil
+        } else {
+            pendingVoiceIntentDate = nil
+            pendingShortcutFullscreenDate = nil
+            pendingMuseAction = launchMuseAction.map { ($0, Date()) }
         }
         let initialURL = ProcessInfo.processInfo.environment["REYNARD_UI_TEST_URL"]
+            ?? launchRouteURL?.absoluteString
             ?? launchSite?.url.absoluteString
             ?? (voiceLaunch ? "https://muse.ai/" : GPTNavigationPolicy.homeURL.absoluteString)
         if let url = URL(string: initialURL) {
@@ -516,12 +525,33 @@ final class GPTBrowserViewController: UIViewController {
         session.load(url.absoluteString)
     }
 
+    private func clearShortcutVoiceIntents() {
+        pendingVoiceIntentDate = nil
+        pendingShortcutFullscreenDate = nil
+    }
+
+    private func cancelShortcutVoiceAndLeaveApp() {
+        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        if currentURL.host?.lowercased().hasSuffix("muse.ai") == true,
+           let museHome = URL(string: "https://muse.ai/") {
+            switchToSite(museHome)
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+            let suspendSelector = Selector(("suspend"))
+            if UIApplication.shared.responds(to: suspendSelector) {
+                UIApplication.shared.perform(suspendSelector)
+            }
+        }
+    }
+
     /// Opens a `muse13v3://<host>` deep link from a Home Screen shortcut.
     /// Unknown hosts are ignored. When the view has not loaded yet, the
     /// link is kept and applied as the initial page instead.
     func openDeepLink(_ url: URL) {
         let resolvedSite = GPTDeepLink.site(for: url)
         let isVoice = GPTDeepLink.isVoiceDeepLink(url)
+        let routeURL = GPTDeepLink.museRouteURL(for: url)
+        let museAction = GPTDeepLink.museUIAction(for: url)
         GPTMediaDiagnostics.record(
             "openDeepLink=\(url.absoluteString) site=\(resolvedSite?.name ?? "nil") voice=\(isVoice) loaded=\(isViewLoaded)"
         )
@@ -531,22 +561,50 @@ final class GPTBrowserViewController: UIViewController {
             return
         }
         GPTSiteStore.select(site)
-        if isVoice {
-            pendingVoiceIntentDate = Date()
-            pendingShortcutFullscreenDate = Date()
-        }
         if displayedPopupSession != nil {
             hideLoginPopup()
         }
+        let targetURL = routeURL ?? site.url
         let isOnMuse = currentURL.host?.lowercased().hasSuffix("muse.ai") == true
-        let isOnFeed = currentURL.path.lowercased().hasPrefix("/feed")
-        if isVoice && isOnMuse && !isOnFeed {
-            // Already on Muse chat: avoid a multi-second full reload; JS consumes the flag on focus.
+        if isVoice {
+            pendingMuseAction = nil
+            pendingVoiceIntentDate = Date()
+            pendingShortcutFullscreenDate = Date()
+            let currentPath = currentURL.path.lowercased()
+            let isOnMuseChat = isOnMuse && (
+                currentPath.isEmpty || currentPath == "/" ||
+                currentPath.hasPrefix("/chat") || currentPath.hasPrefix("/thread")
+            )
+            if isOnMuseChat {
+                // Already on Muse chat: avoid a multi-second full reload; JS consumes the flag on focus.
+                session.setActive(true)
+                session.setFocused(true)
+                return
+            }
+            switchToSite(targetURL)
+            return
+        }
+
+        clearShortcutVoiceIntents()
+        if let museAction {
+            pendingMuseAction = (museAction, Date())
+            if isOnMuse {
+                session.setActive(true)
+                session.setFocused(true)
+                return
+            }
+            switchToSite(targetURL)
+            return
+        }
+
+        pendingMuseAction = nil
+        let targetPath = targetURL.path.lowercased()
+        if isOnMuse && targetPath != "/" && targetPath != "" && currentURL.path.lowercased().hasPrefix(targetPath) {
             session.setActive(true)
             session.setFocused(true)
             return
         }
-        switchToSite(site.url)
+        switchToSite(targetURL)
     }
 
     private func navigationContext(
@@ -1277,6 +1335,24 @@ extension GPTBrowserViewController: PromptDelegate {
                     return .text("1")
                 }
                 return .text("0")
+            }
+            if request.message == "__GPT_VOICE_CANCEL__" {
+                clearShortcutVoiceIntents()
+                pendingMuseAction = nil
+                DispatchQueue.main.async { [weak self] in
+                    self?.cancelShortcutVoiceAndLeaveApp()
+                }
+                return .text("1")
+            }
+            if request.message == "__GPT_ACTION_CONSUME__" {
+                let onMuse = currentURL.host?.lowercased().hasSuffix("muse.ai") == true
+                if onMuse,
+                   let action = pendingMuseAction,
+                   Date().timeIntervalSince(action.date) <= 60 {
+                    pendingMuseAction = nil
+                    return .text(action.name)
+                }
+                return .text("")
             }
             return await presentTextPrompt(request)
         case .auth(let request):

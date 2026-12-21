@@ -56,6 +56,41 @@
 			</array>
 		</dict>
 	</dict>
+	<key>UIApplicationShortcutItems</key>
+	<array>
+		<dict>
+			<key>UIApplicationShortcutItemIconSymbolName</key>
+			<string>phone.fill</string>
+			<key>UIApplicationShortcutItemTitle</key>
+			<string>即時語音</string>
+			<key>UIApplicationShortcutItemType</key>
+			<string>com.mandyims.muse13v3.shortcut.voice</string>
+		</dict>
+		<dict>
+			<key>UIApplicationShortcutItemIconSymbolName</key>
+			<string>newspaper.fill</string>
+			<key>UIApplicationShortcutItemTitle</key>
+			<string>動態消息</string>
+			<key>UIApplicationShortcutItemType</key>
+			<string>com.mandyims.muse13v3.shortcut.feed</string>
+		</dict>
+		<dict>
+			<key>UIApplicationShortcutItemIconSymbolName</key>
+			<string>square.grid.2x2.fill</string>
+			<key>UIApplicationShortcutItemTitle</key>
+			<string>空間</string>
+			<key>UIApplicationShortcutItemType</key>
+			<string>com.mandyims.muse13v3.shortcut.spaces</string>
+		</dict>
+		<dict>
+			<key>UIApplicationShortcutItemIconSymbolName</key>
+			<string>gearshape.fill</string>
+			<key>UIApplicationShortcutItemTitle</key>
+			<string>設定</string>
+			<key>UIApplicationShortcutItemType</key>
+			<string>com.mandyims.muse13v3.shortcut.settings</string>
+		</dict>
+	</array>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>audio</string>

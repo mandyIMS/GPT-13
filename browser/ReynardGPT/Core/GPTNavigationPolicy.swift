@@ -142,12 +142,33 @@ enum GPTSiteStore {
     }
 }
 
+enum GPTMuseQuickAction: String, CaseIterable {
+    case voice = "com.mandyims.muse13v3.shortcut.voice"
+    case feed = "com.mandyims.muse13v3.shortcut.feed"
+    case spaces = "com.mandyims.muse13v3.shortcut.spaces"
+    case settings = "com.mandyims.muse13v3.shortcut.settings"
+
+    var deepLinkURL: URL {
+        switch self {
+        case .voice:
+            return URL(string: "\(GPTDeepLink.scheme)://voice")!
+        case .feed:
+            return URL(string: "\(GPTDeepLink.scheme)://feed")!
+        case .spaces:
+            return URL(string: "\(GPTDeepLink.scheme)://spaces")!
+        case .settings:
+            return URL(string: "\(GPTDeepLink.scheme)://settings")!
+        }
+    }
+}
+
 /// Deep links of the form `muse13v3://<host>`, opened from a Home Screen
 /// shortcut, jump straight to one of the app's sites (built-in or custom).
 /// Unknown hosts are ignored: the app stays on the current site and nothing
 /// is added to the site list.
 enum GPTDeepLink {
     static let scheme = "muse13v3"
+    private static let museRouteHosts: Set<String> = ["voice", "feed", "spaces", "settings"]
 
     private static var allowedSchemes: Set<String> {
         var schemes: Set<String> = ["muse13v3", "museweb", "mandymuse"]
@@ -170,6 +191,10 @@ enum GPTDeepLink {
         return allowedSchemes.contains(scheme)
     }
 
+    static func quickActionDeepLinkURL(for type: String) -> URL? {
+        return GPTMuseQuickAction(rawValue: type)?.deepLinkURL
+    }
+
     static func isVoiceDeepLink(_ url: URL) -> Bool {
         guard hasSupportedScheme(url) else { return false }
         if url.host?.lowercased() == "voice" { return true }
@@ -179,17 +204,59 @@ enum GPTDeepLink {
         return false
     }
 
-    static func site(for url: URL) -> GPTSite? {
+    private static func normalizedHost(for url: URL) -> String? {
         guard hasSupportedScheme(url),
               var host = url.host?.lowercased(),
               !host.isEmpty else {
             return nil
         }
-        if host == "voice" {
-            return GPTSiteStore.existingSite(forHost: "muse.ai")
-        }
         if host.hasPrefix("www.") {
             host = String(host.dropFirst("www.".count))
+        }
+        return host
+    }
+
+    static func museRouteURL(for url: URL) -> URL? {
+        guard let host = normalizedHost(for: url) else { return nil }
+        switch host {
+        case "feed":
+            return URL(string: "https://muse.ai/feed")
+        case "spaces":
+            return URL(string: "https://muse.ai/spaces")
+        case "voice", "settings":
+            return URL(string: "https://muse.ai/")
+        case "muse.ai":
+            let path = url.path.lowercased()
+            if path == "/feed" || path.hasPrefix("/feed/") {
+                return URL(string: "https://muse.ai/feed")
+            }
+            if path == "/spaces" || path.hasPrefix("/spaces/") {
+                return URL(string: "https://muse.ai/spaces")
+            }
+            return nil
+        default:
+            return nil
+        }
+    }
+
+    static func museUIAction(for url: URL) -> String? {
+        guard let host = normalizedHost(for: url) else { return nil }
+        if host == "settings" {
+            return "settings"
+        }
+        if host == "muse.ai" {
+            let path = url.path.lowercased()
+            if path == "/settings" || path.hasPrefix("/settings/") {
+                return "settings"
+            }
+        }
+        return nil
+    }
+
+    static func site(for url: URL) -> GPTSite? {
+        guard let host = normalizedHost(for: url) else { return nil }
+        if museRouteHosts.contains(host) {
+            return GPTSiteStore.existingSite(forHost: "muse.ai")
         }
         return GPTSiteStore.existingSite(forHost: host)
     }

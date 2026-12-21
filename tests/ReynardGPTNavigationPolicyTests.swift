@@ -431,6 +431,23 @@ if GPTDeepLink.site(for: URL(string: "muse13v3://muse.ai")!)?.name != "Muse" {
 if GPTDeepLink.site(for: URL(string: "muse13v3://voice")!)?.name != "Muse" {
     failures.append("Host-only voice deep link does not resolve to Muse")
 }
+if GPTDeepLink.quickActionDeepLinkURL(for: GPTMuseQuickAction.voice.rawValue)?.absoluteString != "muse13v3://voice"
+    || GPTDeepLink.quickActionDeepLinkURL(for: GPTMuseQuickAction.feed.rawValue)?.absoluteString != "muse13v3://feed"
+    || GPTDeepLink.quickActionDeepLinkURL(for: GPTMuseQuickAction.spaces.rawValue)?.absoluteString != "muse13v3://spaces"
+    || GPTDeepLink.quickActionDeepLinkURL(for: GPTMuseQuickAction.settings.rawValue)?.absoluteString != "muse13v3://settings"
+    || GPTDeepLink.quickActionDeepLinkURL(for: "com.mandyims.muse13v3.shortcut.unknown") != nil {
+    failures.append("Quick action deep link mapping mismatch")
+}
+if GPTDeepLink.museRouteURL(for: URL(string: "muse13v3://feed")!)?.absoluteString != "https://muse.ai/feed"
+    || GPTDeepLink.museRouteURL(for: URL(string: "muse13v3://spaces")!)?.absoluteString != "https://muse.ai/spaces"
+    || GPTDeepLink.museRouteURL(for: URL(string: "muse13v3://settings")!)?.absoluteString != "https://muse.ai/"
+    || GPTDeepLink.museUIAction(for: URL(string: "muse13v3://settings")!) != "settings"
+    || GPTDeepLink.museUIAction(for: URL(string: "muse13v3://feed")!) != nil
+    || GPTDeepLink.site(for: URL(string: "muse13v3://feed")!)?.name != "Muse"
+    || GPTDeepLink.site(for: URL(string: "muse13v3://spaces")!)?.name != "Muse"
+    || GPTDeepLink.site(for: URL(string: "muse13v3://settings")!)?.name != "Muse" {
+    failures.append("Muse route or UI action resolution failed for quick action deep links")
+}
 if GPTDeepLink.site(for: URL(string: "museweb://muse.ai/voice")!)?.name != "Muse"
     || !GPTDeepLink.isVoiceDeepLink(URL(string: "museweb://muse.ai/voice")!) {
     failures.append("museweb voice deep link does not resolve cleanly")
